@@ -1,7 +1,10 @@
 package routes
 
 import (
+	"context"
 	"log"
+	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -55,7 +58,15 @@ func Setup(tokenMaker token.Maker, store db.Store, handlers Handlers, opts Optio
 	// Not gin.Default(): its logger prints full URLs, and some of ours carry
 	// one-time tokens. AccessLog logs the route template instead.
 	router := gin.New()
-	router.Use(middleware.AccessLog(), gin.Recovery())
+	// Handlers pass *gin.Context where a context.Context is expected. With
+	// the fallback it carries the request's own context, so a deadline, a
+	// client that hung up or a server shutdown really cancels the work.
+	router.ContextWithFallback = true
+	router.Use(
+		middleware.RequestID(),
+		middleware.AccessLog(healthPath, readyPath),
+		gin.Recovery(),
+	)
 
 	// Without this gin trusts X-Forwarded-For from anyone, so rate limits
 	// and audit logs could be bypassed with a forged header.
@@ -73,7 +84,15 @@ func Setup(tokenMaker token.Maker, store db.Store, handlers Handlers, opts Optio
 		_ = router.SetTrustedProxies(nil)
 	}
 
-	router.Use(middleware.SecurityHeaders(), middleware.LimitBody())
+	// Probes are registered before the rate limiter and the timeout: an
+	// orchestrator checking every few seconds must never be throttled.
+	registerHealthRoutes(router, store)
+
+	router.Use(
+		middleware.SecurityHeaders(),
+		middleware.LimitBody(),
+		middleware.RequestTimeout(requestTimeout, longRunningRoutes...),
+	)
 
 	rl = newLimits(opts.RateLimitEnabled)
 	globalLimit := middleware.Disabled()
@@ -92,6 +111,44 @@ func Setup(tokenMaker token.Maker, store db.Store, handlers Handlers, opts Optio
 	registerV1Routes(router, tokenMaker, store, handlers)
 
 	return router
+}
+
+const (
+	healthPath = "/healthz"
+	readyPath  = "/readyz"
+
+	// requestTimeout bounds ordinary requests. It is well above the slowest
+	// legitimate one (login: two bcrypt comparisons) and below the proxy's.
+	requestTimeout = 30 * time.Second
+	readyTimeout   = 2 * time.Second
+)
+
+// longRunningRoutes are exempt from requestTimeout: the websocket lives as
+// long as the app is open, and firmware images take time on slow links.
+var longRunningRoutes = []string{
+	"/api/v1/ws",
+	"/api/v1/admin/firmware",
+	"/api/v1/firmware/:uuid/download",
+}
+
+// registerHealthRoutes exposes what an orchestrator or load balancer asks:
+// "is the process up?" (liveness) and "can it serve traffic?" (readiness,
+// which needs the database). Neither says anything about the system beyond
+// a status, so both are public.
+func registerHealthRoutes(router *gin.Engine, store db.Store) {
+	router.GET(healthPath, func(ctx *gin.Context) {
+		ctx.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	router.GET(readyPath, func(ctx *gin.Context) {
+		pingCtx, cancel := context.WithTimeout(ctx.Request.Context(), readyTimeout)
+		defer cancel()
+		if err := store.Ping(pingCtx); err != nil {
+			slog.ErrorContext(ctx.Request.Context(), "readiness check failed", slog.String("error", err.Error()))
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
+			return
+		}
+		ctx.JSON(http.StatusOK, gin.H{"status": "ready"})
+	})
 }
 
 func registerSwaggerRoutes(router *gin.Engine) {

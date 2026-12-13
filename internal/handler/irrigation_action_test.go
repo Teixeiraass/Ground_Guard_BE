@@ -86,6 +86,7 @@ func TestListIrrigationHistoryAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -175,6 +176,7 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -233,6 +235,7 @@ func TestGetWaterConsumptionAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -300,6 +303,7 @@ func TestGetStatisticsAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -575,6 +579,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)

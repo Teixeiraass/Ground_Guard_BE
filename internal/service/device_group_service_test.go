@@ -21,6 +21,7 @@ func TestTriggerGroupIrrigationPartialFailureDoesNotAbort(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	userID := int64(42)
@@ -71,6 +72,7 @@ func TestCreateGroupScheduleTagsAllWithGroupID(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	userID := int64(42)
@@ -117,6 +119,7 @@ func TestGetGroupStatisticsAggregatesMoisture(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	userID := int64(42)
@@ -153,6 +156,7 @@ func TestGetGroupStatisticsEmptyGroupReturnsZeroedStats(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	userID := int64(42)

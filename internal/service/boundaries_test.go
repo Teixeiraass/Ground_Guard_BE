@@ -141,6 +141,7 @@ func TestAverageMoistureRoundsAndCountsOnlyLiveSensors(t *testing.T) {
 func TestGetSoilHealthPropagatesUnexpectedPreferenceErrors(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().ListDevicesByUserID(gomock.Any(), gomock.Any()).Return([]db.Device{{ID: 1}}, nil)
 	store.EXPECT().GetIrrigationPreferenceByDevice(gomock.Any(), int64(1)).Return(db.IrrigationPreference{}, errors.New("db down"))
 
@@ -151,6 +152,7 @@ func TestGetSoilHealthPropagatesUnexpectedPreferenceErrors(t *testing.T) {
 func TestSupportMessageLengthBoundary(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Times(1).Return(db.SupportMessage{}, nil)
 
 	svc, _ := newTestSupportService(store)
@@ -164,6 +166,7 @@ func TestSupportReplyPreviewBoundary(t *testing.T) {
 	for _, n := range []int{120, 121} {
 		ctrl := gomock.NewController(t)
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		body := strings.Repeat("a", n)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Return(db.User{ID: 7}, nil)
 		store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Return(db.SupportMessage{Body: body}, nil)
@@ -188,6 +191,7 @@ func (f *failingNotifier) CreateAndDeliver(context.Context, int64, string, strin
 func TestReplyStillSucceedsWhenNotificationFails(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Return(db.User{ID: 7}, nil)
 	store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Return(db.SupportMessage{Body: "oi"}, nil)
 

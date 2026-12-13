@@ -164,6 +164,7 @@ func TestHandleTelemetry(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			tc.buildStubs(store)
 
 			sub := subscriber.NewTelemetrySubscriber(client.NewNoopClient(), store, nil)
@@ -184,6 +185,7 @@ func TestTelemetrySubscriberStart(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	sub := subscriber.NewTelemetrySubscriber(client.NewNoopClient(), store, nil)
 
 	require.NoError(t, sub.Start())
@@ -210,6 +212,7 @@ func TestHandleControllerTelemetry(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUID := "246F28F074DC"
 	controller := db.ControllerDevice{
 		ID:                  10,
@@ -242,6 +245,7 @@ func TestHandleControllerTelemetryWithoutUserDoesNotRequireDeviceLookup(t *testi
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUID := "246F28F074DC"
 	controller := db.ControllerDevice{
 		ID:                  10,
@@ -278,6 +282,7 @@ func TestHandleEventRoutesOtaEventsToHandler(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	// OTA events must never be looked up as irrigation/configuration commands.
 	store.EXPECT().GetControllerDeviceConfigurationCommand(gomock.Any(), gomock.Any()).Times(0)
 	store.EXPECT().GetIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)

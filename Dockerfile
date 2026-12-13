@@ -28,5 +28,8 @@ RUN chmod +x /app/start.sh /app/wait-for.sh \
 USER app
 
 EXPOSE 8080
+# Lets docker (and anything reading its health) restart a hung process.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
 CMD [ "/app/main" ]
 ENTRYPOINT [ "/app/start.sh" ]

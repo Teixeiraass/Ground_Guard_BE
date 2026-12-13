@@ -45,6 +45,7 @@ func TestLoginUserRejectsBannedUser(t *testing.T) {
 	}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 
 	tokenMaker, err := token.NewPasetoMaker(util.RandomString(32))
@@ -77,6 +78,7 @@ func TestLoginUserAllowsActiveUser(t *testing.T) {
 	}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().CreateSession(gomock.Any(), gomock.Any()).Return(db.Session{}, nil)
 
@@ -111,6 +113,7 @@ func TestLoginUserRejectsDeletedUser(t *testing.T) {
 	}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 
 	userService := newTestUserService(store)
@@ -141,6 +144,7 @@ func TestLoginUserRecordsDeviceInfo(t *testing.T) {
 	}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().CreateSession(gomock.Any(), gomock.Any()).Return(db.Session{}, nil)
 	store.EXPECT().
@@ -176,6 +180,7 @@ func TestChangePasswordRejectsWrongCurrentPassword(t *testing.T) {
 	user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashedPassword}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
 
 	userService := newTestUserService(store)
@@ -194,6 +199,7 @@ func TestChangePasswordSucceedsAndPersistsNewHash(t *testing.T) {
 	user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashedPassword}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
 	store.EXPECT().
 		UpdateUserPassword(gomock.Any(), gomock.Any()).
@@ -224,6 +230,7 @@ func TestDeleteAccountSetsDeletedAndRevokesSessions(t *testing.T) {
 	user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashedPassword}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
 	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)
 	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(nil)
@@ -244,6 +251,7 @@ func TestDeleteAccountRejectsWrongPassword(t *testing.T) {
 	user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashedPassword}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
 
 	userService := newTestUserService(store)
@@ -257,6 +265,7 @@ func TestVerifyEmailValidToken(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().
 		VerifyUserEmailByToken(gomock.Any(), gomock.Any()).
 		Return(db.User{ID: 1}, nil)
@@ -272,6 +281,7 @@ func TestVerifyEmailExpiredOrUnknownToken(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().
 		VerifyUserEmailByToken(gomock.Any(), gomock.Any()).
 		Return(db.User{}, sql.ErrNoRows)
@@ -287,6 +297,7 @@ func TestRequestPasswordResetIsSilentWhenEmailDoesNotExist(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), "nobody@example.com").Return(db.User{}, sql.ErrNoRows)
 
 	userService := newTestUserService(store)
@@ -302,6 +313,7 @@ func TestRequestPasswordResetCreatesTokenWhenEmailExists(t *testing.T) {
 	user := db.User{ID: 1, Uuid: uuid.New(), Email: util.RandomEmail()}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Time{}, sql.ErrNoRows)
 	store.EXPECT().
@@ -325,6 +337,7 @@ func TestRequestPasswordResetIsThrottledPerAccount(t *testing.T) {
 	user := db.User{ID: 7, Uuid: uuid.New(), Email: util.RandomEmail()}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Now().Add(-30*time.Second), nil)
 	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
@@ -343,6 +356,7 @@ func TestRequestPasswordResetSendsAgainAfterInterval(t *testing.T) {
 	user := db.User{ID: 8, Uuid: uuid.New(), Email: util.RandomEmail()}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Now().Add(-3*time.Minute), nil)
 	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(1).Return(db.PasswordResetToken{}, nil)
@@ -360,6 +374,7 @@ func TestRequestPasswordResetFromAppWorksWithCaptchaConfigured(t *testing.T) {
 	user := db.User{ID: 9, Uuid: uuid.New(), Email: util.RandomEmail()}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
 	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Time{}, sql.ErrNoRows)
 	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(1).Return(db.PasswordResetToken{}, nil)
@@ -379,6 +394,7 @@ func TestConfirmPasswordResetRequiresCaptchaWhenConfigured(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
 
 	tokenMaker, err := token.NewPasetoMaker(util.RandomString(32))
@@ -395,6 +411,7 @@ func TestConfirmPasswordResetRejectsInvalidToken(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().
 		ConsumePasswordResetToken(gomock.Any(), gomock.Any()).
 		Return(db.PasswordResetToken{}, sql.ErrNoRows)
@@ -413,6 +430,7 @@ func TestConfirmPasswordResetUpdatesPasswordAndRevokesSessions(t *testing.T) {
 	resetToken := db.PasswordResetToken{ID: 10, UserID: user.ID}
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Return(resetToken, nil)
 	store.EXPECT().GetUserByID(gomock.Any(), user.ID).Return(user, nil)
 	store.EXPECT().
@@ -442,6 +460,7 @@ func TestCreateUserReportsExistingEmailWithoutTouchingTheAccount(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, arg db.CreateUserParams) (db.User, error) {
 			require.Equal(t, "ana@example.com", arg.Email, "emails are compared normalized")
@@ -458,6 +477,7 @@ func TestCreateUserDoesNotHideOtherDatabaseErrors(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).Return(db.User{}, sql.ErrConnDone)
 
 	_, err := newTestUserService(store).CreateUser(context.Background(), signupRequest())
@@ -472,6 +492,7 @@ func TestNewPasswordsMustRespectThePolicyEverywhere(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl) // no calls expected
+		mockdb.ExpectTx(store)
 		for _, pw := range weak {
 			req := signupRequest()
 			req.Password = pw
@@ -487,6 +508,7 @@ func TestNewPasswordsMustRespectThePolicyEverywhere(t *testing.T) {
 		require.NoError(t, err)
 		user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashed}
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil).Times(len(weak))
 		store.EXPECT().UpdateUserPassword(gomock.Any(), gomock.Any()).Times(0)
 		for _, pw := range weak {
@@ -501,10 +523,47 @@ func TestNewPasswordsMustRespectThePolicyEverywhere(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
 		for _, pw := range weak {
 			err := newTestUserService(store).ConfirmPasswordReset(context.Background(), "raw-token", pw, "", "10.0.0.1")
 			require.Error(t, err, pw)
 		}
 	})
+}
+
+// A password reset that can't close the account's sessions is not a
+// password reset: it used to be logged and reported as a success.
+func TestConfirmPasswordResetFailsWhenSessionsCannotBeRevoked(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	user := db.User{ID: 3, Uuid: uuid.New()}
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Return(db.PasswordResetToken{UserID: user.ID}, nil)
+	store.EXPECT().GetUserByID(gomock.Any(), user.ID).Return(user, nil)
+	store.EXPECT().UpdateUserPassword(gomock.Any(), gomock.Any()).Return(user, nil)
+	store.EXPECT().InvalidatePasswordResetTokensForUser(gomock.Any(), user.ID).Return(nil)
+	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(sql.ErrConnDone)
+
+	err := newTestUserService(store).ConfirmPasswordReset(context.Background(), "raw-token", "uma-senha-nova-boa", "", "10.0.0.1")
+	require.ErrorIs(t, err, sql.ErrConnDone)
+}
+
+func TestDeleteAccountFailsWhenSessionsCannotBeRevoked(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	hashed, err := util.HashPassword("senha-atual-ok")
+	require.NoError(t, err)
+	user := db.User{ID: 4, Uuid: uuid.New(), HashedPassword: hashed}
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
+	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)
+	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(sql.ErrConnDone)
+
+	err = newTestUserService(store).DeleteAccount(context.Background(), user.Uuid, "senha-atual-ok")
+	require.ErrorIs(t, err, sql.ErrConnDone)
 }

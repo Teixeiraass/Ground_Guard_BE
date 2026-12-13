@@ -238,6 +238,7 @@ func TestAuthMiddleware(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			if tc.session != nil {
 				tc.session(store)
 			} else {

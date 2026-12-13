@@ -1,13 +1,14 @@
 package middleware
 
 import (
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-// AccessLog writes one line per request without ever writing a secret.
+// AccessLog writes one structured line per request without ever writing a
+// secret.
 //
 // gin's default logger prints the raw URL, and some URLs are credentials:
 // password-reset and email-verification links carry their one-time token in
@@ -16,17 +17,30 @@ import (
 //
 // So the line shows the route as it was registered ("/devices/link/:qr_token")
 // instead of the path that was requested, and never the query string.
-func AccessLog() gin.HandlerFunc {
+// Health probes are not logged: they arrive every few seconds and say nothing.
+func AccessLog(quiet ...string) gin.HandlerFunc {
+	silent := make(map[string]struct{}, len(quiet))
+	for _, route := range quiet {
+		silent[route] = struct{}{}
+	}
 	return func(ctx *gin.Context) {
 		start := time.Now()
 		ctx.Next()
 
-		log.Printf("%s %s %d %s %s",
-			ctx.Request.Method,
-			loggedRoute(ctx),
-			ctx.Writer.Status(),
-			time.Since(start).Round(time.Microsecond),
-			ctx.ClientIP(),
+		if _, ok := silent[ctx.FullPath()]; ok {
+			return
+		}
+		status := ctx.Writer.Status()
+		level := slog.LevelInfo
+		if status >= 500 {
+			level = slog.LevelError
+		}
+		slog.Log(ctx.Request.Context(), level, "request",
+			slog.String("method", ctx.Request.Method),
+			slog.String("route", loggedRoute(ctx)),
+			slog.Int("status", status),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
+			slog.String("client_ip", ctx.ClientIP()),
 		)
 	}
 }

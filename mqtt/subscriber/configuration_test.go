@@ -21,6 +21,7 @@ func TestHandleControllerConfigurationAck(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	commandID := uuid.New()
 	store.EXPECT().GetControllerDeviceConfigurationCommand(gomock.Any(), commandID).Return(db.ControllerDeviceConfigurationCommand{
 		Uuid:               commandID,
@@ -50,6 +51,7 @@ func TestHandleControllerConfigurationAckRejectsOtherDevice(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	commandID := uuid.New()
 	store.EXPECT().GetControllerDeviceConfigurationCommand(gomock.Any(), commandID).Return(db.ControllerDeviceConfigurationCommand{
 		Uuid:               commandID,
@@ -72,6 +74,7 @@ func TestHandleControllerConfigurationFailedAck(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	commandID := uuid.New()
 	store.EXPECT().GetControllerDeviceConfigurationCommand(gomock.Any(), commandID).Return(db.ControllerDeviceConfigurationCommand{
 		Uuid:               commandID,
@@ -100,6 +103,7 @@ func TestHandleControllerConfigurationDuplicateAckIsIdempotent(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	commandID := uuid.New()
 	store.EXPECT().GetControllerDeviceConfigurationCommand(gomock.Any(), commandID).Return(db.ControllerDeviceConfigurationCommand{
 		Uuid:               commandID,
@@ -132,6 +136,7 @@ func TestRetryPendingControllerConfiguration(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	commandID := uuid.New()
 	controller := db.ControllerDevice{ID: 11, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
@@ -162,6 +167,7 @@ func TestRetryControllerConfigurationByStatus(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			controller := db.ControllerDevice{ID: 12, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
 			command := db.ControllerDeviceConfigurationCommand{

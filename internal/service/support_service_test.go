@@ -39,6 +39,7 @@ func newTestSupportService(store db.Store) (service.SupportService, *fakeNotifie
 func TestSendUserMessageRejectsBlankBody(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Times(0)
 
 	svc, _ := newTestSupportService(store)
@@ -49,6 +50,7 @@ func TestSendUserMessageRejectsBlankBody(t *testing.T) {
 func TestSendUserMessageRejectsTooLongBody(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Times(0)
 
 	svc, _ := newTestSupportService(store)
@@ -59,6 +61,7 @@ func TestSendUserMessageRejectsTooLongBody(t *testing.T) {
 func TestSendUserMessageTrimsAndStoresAsUser(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().
 		CreateSupportMessage(gomock.Any(), db.CreateSupportMessageParams{
 			UserID: 7,
@@ -77,6 +80,7 @@ func TestSendUserMessageTrimsAndStoresAsUser(t *testing.T) {
 func TestListMyMessagesMarksSupportRepliesRead(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	gomock.InOrder(
 		store.EXPECT().
 			MarkSupportMessagesRead(gomock.Any(), db.MarkSupportMessagesReadParams{UserID: 7, Sender: service.SupportSenderSupport}).
@@ -95,6 +99,7 @@ func TestListMyMessagesMarksSupportRepliesRead(t *testing.T) {
 func TestReplyToUserStoresReplyAndNotifies(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userUUID := uuid.New()
 
 	store.EXPECT().GetUser(gomock.Any(), userUUID).Return(db.User{ID: 7, Uuid: userUUID}, nil)
@@ -119,6 +124,7 @@ func TestReplyToUserStoresReplyAndNotifies(t *testing.T) {
 func TestReplyToUserTruncatesNotificationPreview(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userUUID := uuid.New()
 	longBody := strings.Repeat("a", 500)
 
@@ -134,6 +140,7 @@ func TestReplyToUserTruncatesNotificationPreview(t *testing.T) {
 func TestReplyToUserUnknownUser(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Return(db.User{}, sql.ErrNoRows)
 	store.EXPECT().CreateSupportMessage(gomock.Any(), gomock.Any()).Times(0)
 

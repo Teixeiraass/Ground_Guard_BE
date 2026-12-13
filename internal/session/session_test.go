@@ -31,6 +31,7 @@ func newFixture(t *testing.T) *fixture {
 	require.NoError(t, err)
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	return &fixture{
 		store: store,
 		maker: maker,

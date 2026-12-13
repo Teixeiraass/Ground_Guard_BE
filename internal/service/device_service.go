@@ -224,26 +224,32 @@ func (s *deviceService) LinkDeviceToControllerDeviceByQrToken(ctx context.Contex
 	return &device, nil
 }
 
+// UnlinkDeviceFromControllerDevice removes a sensor from the account in one
+// transaction: the link, the previous owner's schedules for it and its
+// broker account all go, or none does.
 func (s *deviceService) UnlinkDeviceFromControllerDevice(ctx context.Context, deviceUUID uuid.UUID, userID int64) (*db.Device, error) {
-	arg := db.UnlinkDeviceFromUserControllerParams{
-		Uuid:   deviceUUID,
-		UserID: sql.NullInt64{Int64: userID, Valid: true},
-	}
-
-	device, err := s.store.UnlinkDeviceFromUserController(ctx, arg)
+	var device db.Device
+	err := s.store.ExecTx(ctx, func(q db.Querier) error {
+		var err error
+		device, err = q.UnlinkDeviceFromUserController(ctx, db.UnlinkDeviceFromUserControllerParams{
+			Uuid:   deviceUUID,
+			UserID: sql.NullInt64{Int64: userID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		// What the previous owner configured must not follow the sensor to
+		// its next owner: their schedules would keep watering someone
+		// else's garden.
+		if err := q.DeleteIrrigationSchedulesForDevice(ctx, device.ID); err != nil {
+			return err
+		}
+		// The owner giving the sensor up is the only way to reset its
+		// broker password: the next registration (e.g. after a reflash
+		// wiped the sensor's NVS) may set a new one.
+		return revokeMqttCredentials(ctx, q, s.creds, device.DeviceUid)
+	})
 	if err != nil {
-		return nil, err
-	}
-	// What the previous owner configured must not follow the sensor to its
-	// next owner: their schedules would keep watering someone else's garden.
-	if err := s.store.DeleteIrrigationSchedulesForDevice(ctx, device.ID); err != nil {
-		return nil, err
-	}
-	// The owner giving the sensor up is the only way to reset its broker
-	// password: the next registration (e.g. after a reflash wiped the
-	// sensor's NVS) may set a new one. The broker account goes too, so the
-	// old password stops working.
-	if err := revokeMqttCredentials(ctx, s.store, s.creds, device.DeviceUid); err != nil {
 		return nil, err
 	}
 	return &device, nil

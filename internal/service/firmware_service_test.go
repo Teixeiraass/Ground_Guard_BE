@@ -61,6 +61,7 @@ type firmwareFixture struct {
 func newFirmwareFixture(t *testing.T) firmwareFixture {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	fakeClient := &fakeMqtt{}
 	notifier := &fakeNotifier{}
 	dir := t.TempDir()
@@ -79,6 +80,7 @@ func newFirmwareFixture(t *testing.T) firmwareFixture {
 func TestPublishReleaseRefusesWithoutSigningKey(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().CreateFirmwareRelease(gomock.Any(), gomock.Any()).Times(0)
 	svc := service.NewFirmwareService(store, &fakeMqtt{}, websocket.NewHub(), &fakeNotifier{}, t.TempDir(), nil)
 

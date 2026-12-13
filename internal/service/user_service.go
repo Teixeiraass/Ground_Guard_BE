@@ -358,16 +358,19 @@ func (s *userService) ChangePassword(ctx context.Context, userUUID, currentSessi
 		return err
 	}
 
-	if _, err = s.store.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
-		Uuid:           userUUID,
-		HashedPassword: hashedPassword,
-	}); err != nil {
-		return err
-	}
-
-	return s.store.BlockOtherSessionsForUser(ctx, db.BlockOtherSessionsForUserParams{
-		UserID: user.ID,
-		ID:     currentSessionID,
+	// One transaction: the new password and the closing of the other
+	// sessions take effect together, or the password doesn't change.
+	return s.store.ExecTx(ctx, func(q db.Querier) error {
+		if _, err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
+			Uuid:           userUUID,
+			HashedPassword: hashedPassword,
+		}); err != nil {
+			return err
+		}
+		return q.BlockOtherSessionsForUser(ctx, db.BlockOtherSessionsForUserParams{
+			UserID: user.ID,
+			ID:     currentSessionID,
+		})
 	})
 }
 
@@ -381,15 +384,14 @@ func (s *userService) DeleteAccount(ctx context.Context, userUUID uuid.UUID, pas
 		return ErrCurrentPasswordIncorrect
 	}
 
-	if _, err := s.store.SoftDeleteUser(ctx, userUUID); err != nil {
-		return err
-	}
-
-	if err := s.store.BlockAllSessionsForUser(ctx, user.ID); err != nil {
-		log.Printf("[user_service] falha ao revogar sessões do usuário %s: %v", userUUID, err)
-	}
-
-	return nil
+	// A deleted account with live sessions would still be usable until
+	// they expire, so both happen together.
+	return s.store.ExecTx(ctx, func(q db.Querier) error {
+		if _, err := q.SoftDeleteUser(ctx, userUUID); err != nil {
+			return err
+		}
+		return q.BlockAllSessionsForUser(ctx, user.ID)
+	})
 }
 
 func (s *userService) VerifyEmail(ctx context.Context, rawToken string) error {
@@ -489,39 +491,37 @@ func (s *userService) ConfirmPasswordReset(ctx context.Context, rawToken, newPas
 		return ErrInvalidOrExpiredToken
 	}
 
-	resetToken, err := s.store.ConsumePasswordResetToken(ctx, util.HashToken(rawToken))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrInvalidOrExpiredToken
-		}
-		return err
-	}
-
-	user, err := s.store.GetUserByID(ctx, resetToken.UserID)
-	if err != nil {
-		return err
-	}
-
+	// Hashed outside the transaction: bcrypt is slow on purpose and must
+	// not hold a database transaction open.
 	hashedPassword, err := util.HashPassword(newPassword)
 	if err != nil {
 		return err
 	}
 
-	if _, err := s.store.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
-		Uuid:           user.Uuid,
-		HashedPassword: hashedPassword,
-	}); err != nil {
-		return err
-	}
-
-	// Any other link still sitting in the user's inbox dies with this one.
-	if err := s.store.InvalidatePasswordResetTokensForUser(ctx, user.ID); err != nil {
-		log.Printf("[user_service] falha ao invalidar outros tokens de reset do usuário %s: %v", user.Uuid, err)
-	}
-
-	if err := s.store.BlockAllSessionsForUser(ctx, user.ID); err != nil {
-		log.Printf("[user_service] falha ao revogar sessões do usuário %s: %v", user.Uuid, err)
-	}
-
-	return nil
+	// All or nothing. If any step fails the link is not spent, the
+	// password is unchanged and no session is touched; if it succeeds,
+	// every other link and every session of the account are gone with it.
+	return s.store.ExecTx(ctx, func(q db.Querier) error {
+		resetToken, err := q.ConsumePasswordResetToken(ctx, util.HashToken(rawToken))
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrInvalidOrExpiredToken
+			}
+			return err
+		}
+		user, err := q.GetUserByID(ctx, resetToken.UserID)
+		if err != nil {
+			return err
+		}
+		if _, err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{
+			Uuid:           user.Uuid,
+			HashedPassword: hashedPassword,
+		}); err != nil {
+			return err
+		}
+		if err := q.InvalidatePasswordResetTokensForUser(ctx, user.ID); err != nil {
+			return err
+		}
+		return q.BlockAllSessionsForUser(ctx, user.ID)
+	})
 }

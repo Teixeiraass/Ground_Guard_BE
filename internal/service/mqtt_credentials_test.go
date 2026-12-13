@@ -72,6 +72,7 @@ func newControllerService(store db.Store, creds dynsec.CredentialManager) servic
 func TestClaimWithValidProofSetsBrokerCredentials(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	controller := unownedController()
 
@@ -96,6 +97,7 @@ func TestClaimWithValidProofSetsBrokerCredentials(t *testing.T) {
 func TestClaimWithWrongTokenChangesNothing(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(unownedController(), nil)
@@ -113,6 +115,7 @@ func TestClaimWithWrongTokenChangesNothing(t *testing.T) {
 func TestClaimBeforeControllerRegisteredItsProofIsRetryable(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).
@@ -128,6 +131,7 @@ func TestClaimBeforeControllerRegisteredItsProofIsRetryable(t *testing.T) {
 func TestClaimRejectsMalformedSecretsBeforeAnyLookup(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl) // no calls expected
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	sut := newControllerService(store, creds)
 
@@ -143,6 +147,7 @@ func TestClaimRejectsMalformedSecretsBeforeAnyLookup(t *testing.T) {
 func TestClaimRejectsMalformedClaimToken(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(unownedController(), nil).Times(2)
 	sut := newControllerService(store, &recordingCreds{})
 
@@ -159,6 +164,7 @@ func TestClaimRejectsMalformedClaimToken(t *testing.T) {
 func TestClaimOfForeignControllerNeverTouchesCredentials(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 
 	foreign := unownedController()
@@ -175,6 +181,7 @@ func TestClaimOfForeignControllerNeverTouchesCredentials(t *testing.T) {
 func TestClaimLostToAConcurrentClaimIsAConflict(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(unownedController(), nil)
@@ -191,6 +198,7 @@ func TestClaimLostToAConcurrentClaimIsAConflict(t *testing.T) {
 func TestClaimNeverOverwritesASensorCredential(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	controller := unownedController()
 
@@ -208,6 +216,7 @@ func TestClaimNeverOverwritesASensorCredential(t *testing.T) {
 func TestClaimFailsWhenBrokerIsUnavailable(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{err: dynsec.ErrUnavailable}
 	controller := unownedController()
 
@@ -236,6 +245,7 @@ func registeredController(claimHash string) db.ControllerDevice {
 func TestRegisterRecordsTheFirstClaimHash(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	hash := sha(claimToken)
 
 	store.EXPECT().GetDeviceByUID(gomock.Any(), controllerUID).Return(db.Device{}, sql.ErrNoRows)
@@ -252,6 +262,7 @@ func TestRegisterRecordsTheFirstClaimHash(t *testing.T) {
 func TestRegisterWithTheSameClaimHashIsIdempotent(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	hash := sha(claimToken)
 
 	store.EXPECT().GetDeviceByUID(gomock.Any(), controllerUID).Return(db.Device{}, sql.ErrNoRows)
@@ -267,6 +278,7 @@ func TestRegisterWithTheSameClaimHashIsIdempotent(t *testing.T) {
 func TestRegisterNeverReplacesAnExistingClaimHash(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 
 	store.EXPECT().GetDeviceByUID(gomock.Any(), controllerUID).Return(db.Device{}, sql.ErrNoRows)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(registeredController(sha(claimToken)), nil)
@@ -279,6 +291,7 @@ func TestRegisterNeverReplacesAnExistingClaimHash(t *testing.T) {
 func TestRegisterRejectsMalformedClaimHash(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl) // no calls expected
+	mockdb.ExpectTx(store)
 
 	for _, hash := range []string{"abc", sha(claimToken) + "00", "ZZ" + sha(claimToken)[2:]} {
 		_, err := newControllerService(store, &recordingCreds{}).RegisterControllerDevice(context.Background(), controllerRegistration(hash))
@@ -289,6 +302,7 @@ func TestRegisterRejectsMalformedClaimHash(t *testing.T) {
 func TestRegisterControllerRefusesAUIDThatIsASensor(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 
 	store.EXPECT().GetDeviceByUID(gomock.Any(), controllerUID).Return(db.Device{DeviceUid: controllerUID}, nil)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), gomock.Any()).Times(0)
@@ -306,6 +320,7 @@ func TestOnlyTheOwnerCanRestartPairing(t *testing.T) {
 	} {
 		ctrl := gomock.NewController(t)
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		controller := unownedController()
 		controller.UserID = owner
 		store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(controller, nil)
@@ -319,6 +334,7 @@ func TestOnlyTheOwnerCanRestartPairing(t *testing.T) {
 func TestOwnerRestartingPairingForgetsTheClaimProof(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	controller := unownedController()
 	controller.UserID = sql.NullInt64{Int64: 42, Valid: true}
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(controller, nil)
@@ -331,6 +347,7 @@ func TestOwnerRestartingPairingForgetsTheClaimProof(t *testing.T) {
 func TestUnlinkingControllerLeavesNothingOfThePreviousOwner(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	controller := db.ControllerDevice{ID: 9, Uuid: uuid.New(), ControllerDeviceUid: controllerUID}
 	id := sql.NullInt64{Int64: 9, Valid: true}
@@ -376,6 +393,7 @@ func expectSensorUntouched(store *mockdb.MockStore) {
 func TestSensorFirstPasswordWins(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	expectNotAController(store)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), db.CreateMqttDeviceCredentialIfAbsentParams{
@@ -391,6 +409,7 @@ func TestSensorFirstPasswordWins(t *testing.T) {
 func TestSensorSamePasswordAgainIsReapplied(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	expectNotAController(store)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, sql.ErrNoRows)
@@ -409,6 +428,7 @@ func TestSensorSamePasswordAgainIsReapplied(t *testing.T) {
 func TestSensorDifferentPasswordChangesNothing(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	expectNotAController(store)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, sql.ErrNoRows)
@@ -424,6 +444,7 @@ func TestSensorDifferentPasswordChangesNothing(t *testing.T) {
 func TestSensorWithoutPasswordIsRefused(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl) // no calls expected
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	req := sensorRegistration()
 	req.MqttPassword = ""
@@ -438,6 +459,7 @@ func TestSensorWithoutPasswordIsRefused(t *testing.T) {
 func TestSensorRegistrationOnlyAcceptsHardwareUIDs(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl) // no calls expected
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 
 	for _, uid := range []string{"ground-guard-api", "+", "#", "AABBCCDDEEF", "AABBCCDDEEFFA", "AABBCCDDEEFG", "../AABBCCDDEE", "AABB CCDDEEF"} {
@@ -453,6 +475,7 @@ func TestSensorRegistrationOnlyAcceptsHardwareUIDs(t *testing.T) {
 func TestSensorRegistrationRefusesAUIDThatIsAController(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), sensorUID).Return(db.ControllerDevice{ControllerDeviceUid: sensorUID}, nil)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), gomock.Any()).Times(0)
@@ -466,6 +489,7 @@ func TestSensorRegistrationRefusesAUIDThatIsAController(t *testing.T) {
 func TestSensorNeverTakesOverAControllerCredential(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	expectNotAController(store)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, sql.ErrNoRows)
@@ -482,6 +506,7 @@ func TestSensorNeverTakesOverAControllerCredential(t *testing.T) {
 func TestSensorUIDIsNormalizedToUppercase(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	expectNotAController(store)
 	store.EXPECT().CreateMqttDeviceCredentialIfAbsent(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, nil)
@@ -499,6 +524,7 @@ func TestSensorUIDIsNormalizedToUppercase(t *testing.T) {
 func TestUnlinkingSensorRemovesSchedulesAndBrokerAccount(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	creds := &recordingCreds{}
 	id := uuid.New()
 	store.EXPECT().UnlinkDeviceFromUserController(gomock.Any(), gomock.Any()).Return(db.Device{ID: 5, Uuid: id, DeviceUid: sensorUID}, nil)
@@ -513,10 +539,50 @@ func TestUnlinkingSensorRemovesSchedulesAndBrokerAccount(t *testing.T) {
 func TestUnlinkFailsIfCredentialResetFails(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().UnlinkDeviceFromUserController(gomock.Any(), gomock.Any()).Return(db.Device{ID: 5, DeviceUid: sensorUID}, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForDevice(gomock.Any(), int64(5)).Return(nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(errors.New("db down"))
 
 	_, err := service.NewDeviceService(store, &recordingCreds{}).UnlinkDeviceFromControllerDevice(context.Background(), uuid.New(), 42)
 	require.Error(t, err)
+}
+
+// ---- Atomicity ----
+
+// The broker being unreachable must fail the unlink (and, in the real
+// store, roll the database steps back): a controller that belongs to nobody
+// but can still log in is the worst outcome.
+func TestUnlinkingControllerFailsAsAWholeWhenTheBrokerIsUnavailable(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	creds := &recordingCreds{err: dynsec.ErrUnavailable}
+	controller := db.ControllerDevice{ID: 9, Uuid: uuid.New(), ControllerDeviceUid: controllerUID}
+	id := sql.NullInt64{Int64: 9, Valid: true}
+
+	store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), id).Return(nil)
+	store.EXPECT().DetachDevicesFromController(gomock.Any(), id).Return(nil, nil)
+	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), controllerUID).Return(nil)
+
+	got, err := newControllerService(store, creds).UnlinkControllerDeviceFromUser(context.Background(), controller.Uuid, 42)
+
+	require.ErrorIs(t, err, service.ErrMqttUnavailable)
+	require.Nil(t, got)
+}
+
+// The transaction itself failing (connection lost, serialization error)
+// reaches the caller instead of being logged and forgotten.
+func TestClaimReportsATransactionFailure(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	creds := &recordingCreds{}
+	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controllerUID).Return(unownedController(), nil)
+	store.EXPECT().ExecTx(gomock.Any(), gomock.Any()).Return(sql.ErrConnDone)
+
+	_, _, err := newControllerService(store, creds).ClaimControllerDeviceByUID(context.Background(), controllerUID, 42, claimRequest())
+
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	require.Empty(t, creds.calls)
 }

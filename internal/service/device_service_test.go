@@ -18,6 +18,7 @@ func TestAssignDeviceToGroupMovesDevice(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(42)
 	deviceUUID := uuid.New()
 	groupUUID := uuid.New()
@@ -42,6 +43,7 @@ func TestAssignDeviceToGroupRejectsUnownedDevice(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUUID := uuid.New()
 	groupUUID := uuid.New()
 
@@ -59,6 +61,7 @@ func TestAssignDeviceToGroupClearsGroupWhenNil(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(42)
 	deviceUUID := uuid.New()
 

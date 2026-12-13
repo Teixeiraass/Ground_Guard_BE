@@ -27,6 +27,7 @@ func TestCreateAndDeliverSkipsWhenPreferenceDisabled(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	sender := &fakeSender{}
 
 	store.EXPECT().ListNotificationPreferencesByUser(gomock.Any(), int64(42)).Return(
@@ -45,6 +46,7 @@ func TestCreateAndDeliverPlatformAnnouncementIgnoresPreference(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	sender := &fakeSender{}
 
 	// Nenhuma chamada a ListNotificationPreferencesByUser esperada: anúncios
@@ -64,6 +66,7 @@ func TestCreateAndDeliverRemovesInvalidPushToken(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	sender := &fakeSender{invalidTokens: []string{"dead-token"}}
 
 	store.EXPECT().ListNotificationPreferencesByUser(gomock.Any(), int64(7)).Return(nil, nil)

@@ -56,6 +56,10 @@ func NewManager(store db.Store, maker token.Maker, config util.Config) *Manager 
 
 // Issue starts a new session for a user who has just authenticated.
 func (m *Manager) Issue(ctx context.Context, user db.User, userAgent, clientIP string) (*Tokens, error) {
+	return m.issue(ctx, m.store, user, userAgent, clientIP)
+}
+
+func (m *Manager) issue(ctx context.Context, q db.Querier, user db.User, userAgent, clientIP string) (*Tokens, error) {
 	subject := token.Subject{Username: user.Username, UserID: user.ID, UserUUID: user.Uuid}
 
 	refreshToken, refreshPayload, err := m.maker.CreateRefreshToken(subject, m.refreshTTL)
@@ -67,7 +71,7 @@ func (m *Manager) Issue(ctx context.Context, user db.User, userAgent, clientIP s
 		return nil, err
 	}
 
-	session, err := m.store.CreateSession(ctx, db.CreateSessionParams{
+	session, err := q.CreateSession(ctx, db.CreateSessionParams{
 		ID:     refreshPayload.SessionID,
 		UserID: user.ID,
 		// Only a hash is stored: a database leak must not hand out sessions.
@@ -134,14 +138,23 @@ func (m *Manager) Renew(ctx context.Context, refreshToken, userAgent, clientIP s
 		return nil, ErrUnauthorized
 	}
 
-	// Spend the token before issuing the next one. If another request got
-	// here first there is no row, and this one simply fails.
-	if _, err := m.store.RotateSession(ctx, session.ID); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrUnauthorized
+	// Spending the old token and starting the new session are one step: if
+	// the new session can't be created the old token is not lost, and the
+	// user isn't logged out by a transient failure. If another request
+	// spent the token first there is no row, and this one simply fails.
+	var tokens *Tokens
+	err = m.store.ExecTx(ctx, func(q db.Querier) error {
+		if _, err := q.RotateSession(ctx, session.ID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrUnauthorized
+			}
+			return err
 		}
+		tokens, err = m.issue(ctx, q, user, userAgent, clientIP)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-
-	return m.Issue(ctx, user, userAgent, clientIP)
+	return tokens, nil
 }

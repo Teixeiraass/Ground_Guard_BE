@@ -267,21 +267,27 @@ func (s *controllerDeviceService) ClaimControllerDeviceByUID(ctx context.Context
 		return nil, nil, err
 	}
 
-	controllerDevice, err := s.store.ClaimControllerDeviceByUID(ctx, db.ClaimControllerDeviceByUIDParams{
-		ControllerDeviceUid: normalizedUID,
-		UserID:              sql.NullInt64{Int64: userID, Valid: true},
+	// Ownership and the broker account change together. The broker call
+	// comes last, inside the transaction: if it fails, the claim is rolled
+	// back and the controller stays exactly as it was, instead of ending
+	// up owned by someone whose controller can never log in.
+	var controllerDevice db.ControllerDevice
+	err = s.store.ExecTx(ctx, func(q db.Querier) error {
+		var err error
+		controllerDevice, err = q.ClaimControllerDeviceByUID(ctx, db.ClaimControllerDeviceByUIDParams{
+			ControllerDeviceUid: normalizedUID,
+			UserID:              sql.NullInt64{Int64: userID, Valid: true},
+		})
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// Claimed by someone else between the check and the update.
+				return ErrControllerDeviceConflict
+			}
+			return err
+		}
+		return setMqttCredentials(ctx, q, s.creds, controllerDevice.ControllerDeviceUid, req.MqttPassword)
 	})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			// Claimed by someone else between the check and the update.
-			return nil, nil, ErrControllerDeviceConflict
-		}
-		return nil, nil, err
-	}
-
-	// Done before the configuration command: the controller can't receive
-	// anything until it can log in to the broker.
-	if err := setMqttCredentials(ctx, s.store, s.creds, controllerDevice.ControllerDeviceUid, req.MqttPassword); err != nil {
 		return nil, nil, err
 	}
 
@@ -397,33 +403,42 @@ func (s *controllerDeviceService) ensureControllerConfiguration(ctx context.Cont
 // their groups and map positions), the schedules are deleted and the broker
 // accounts are revoked. The next owner starts from a clean device and the
 // previous one keeps no way to reach it.
+//
+// It is one transaction, with the broker revocations as its last step: if
+// the broker can't be reached nothing is changed, rather than leaving a
+// controller that no longer belongs to anyone but can still log in.
 func (s *controllerDeviceService) UnlinkControllerDeviceFromUser(ctx context.Context, deviceUUID uuid.UUID, userID int64) (*db.ControllerDevice, error) {
-	controllerDevice, err := s.store.UnlinkControllerDeviceFromUser(ctx, db.UnlinkControllerDeviceFromUserParams{
-		Uuid:   deviceUUID,
-		UserID: sql.NullInt64{Int64: userID, Valid: true},
+	var controllerDevice db.ControllerDevice
+	err := s.store.ExecTx(ctx, func(q db.Querier) error {
+		var err error
+		controllerDevice, err = q.UnlinkControllerDeviceFromUser(ctx, db.UnlinkControllerDeviceFromUserParams{
+			Uuid:   deviceUUID,
+			UserID: sql.NullInt64{Int64: userID, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+
+		id := sql.NullInt64{Int64: controllerDevice.ID, Valid: true}
+		// Schedules first: the query finds them through the sensors that
+		// are still attached at this point.
+		if err := q.DeleteIrrigationSchedulesForController(ctx, id); err != nil {
+			return err
+		}
+		sensors, err := q.DetachDevicesFromController(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, sensor := range sensors {
+			if err := revokeMqttCredentials(ctx, q, s.creds, sensor.DeviceUid); err != nil {
+				return err
+			}
+		}
+		return revokeMqttCredentials(ctx, q, s.creds, controllerDevice.ControllerDeviceUid)
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	// Schedules first: the query finds them through the sensors that are
-	// still attached at this point.
-	if err := s.store.DeleteIrrigationSchedulesForController(ctx, sql.NullInt64{Int64: controllerDevice.ID, Valid: true}); err != nil {
-		return nil, err
-	}
-	sensors, err := s.store.DetachDevicesFromController(ctx, sql.NullInt64{Int64: controllerDevice.ID, Valid: true})
-	if err != nil {
-		return nil, err
-	}
-	for _, sensor := range sensors {
-		if err := revokeMqttCredentials(ctx, s.store, s.creds, sensor.DeviceUid); err != nil {
-			log.Printf("could not revoke broker account of sensor %s: %v", sensor.DeviceUid, err)
-		}
-	}
-	if err := revokeMqttCredentials(ctx, s.store, s.creds, controllerDevice.ControllerDeviceUid); err != nil {
-		log.Printf("could not revoke broker account of controller %s: %v", controllerDevice.ControllerDeviceUid, err)
-	}
-
 	return &controllerDevice, nil
 }
 

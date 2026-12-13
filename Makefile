@@ -43,6 +43,14 @@ test-ci:
 	migrate -path db/migration -database "$(TEST_DB)" up
 	DB_SOURCE="$(TEST_DB)" go test -count=1 -race -cover ./...
 
+# Every migration must apply, revert down to nothing and apply again.
+migrate-check:
+	@docker exec postgres16 psql -U root -d postgres -qc "DROP DATABASE IF EXISTS gg_migration_check" -c "CREATE DATABASE gg_migration_check OWNER root" >/dev/null
+	migrate -path db/migration -database "postgresql://root:secret@localhost:5433/gg_migration_check?sslmode=disable" up
+	migrate -path db/migration -database "postgresql://root:secret@localhost:5433/gg_migration_check?sslmode=disable" down -all
+	migrate -path db/migration -database "postgresql://root:secret@localhost:5433/gg_migration_check?sslmode=disable" up
+	@docker exec postgres16 psql -U root -d postgres -qc "DROP DATABASE gg_migration_check" >/dev/null
+
 lint:
 	gofmt -l . | grep -v '^docs/' | (! grep .)
 	go vet ./...
@@ -113,4 +121,4 @@ swag:
 firmware-sign:
 	go run ./cmd/firmware-sign -key $(KEY) -version $(VERSION) -file $(FILE)
 
-.PHONY: firmware-sign test-db test-ci lint postgres createdb dropdb migrateup migrateup1 migratedown migratedown1 sqlc test server mock db_docs db_schema swag mosquitto test-unit test-integration e2e-db e2e coverage mutation mqtt-certs mqtt-init
+.PHONY: firmware-sign test-db test-ci lint migrate-check postgres createdb dropdb migrateup migrateup1 migratedown migratedown1 sqlc test server mock db_docs db_schema swag mosquitto test-unit test-integration e2e-db e2e coverage mutation mqtt-certs mqtt-init

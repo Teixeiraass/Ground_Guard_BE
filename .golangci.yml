@@ -26,6 +26,7 @@ linters:
       exclude-functions:
         - (io.Closer).Close
         - (*os.File).Close
+        - (*database/sql.DB).Close
         - (net.Conn).Close
         - (*net/smtp.Client).Close
         - (*github.com/gorilla/websocket.Conn).Close

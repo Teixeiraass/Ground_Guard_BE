@@ -47,6 +47,7 @@ func TestCreateIrrigationScheduleAPI(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -77,6 +78,7 @@ func TestCreateIrrigationScheduleAPI(t *testing.T) {
 func TestCreateIrrigationScheduleValidationAPI(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -106,6 +108,7 @@ func TestListIrrigationSchedulesAPI(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -130,6 +133,7 @@ func TestCreateIrrigationScheduleHumidityModeRequiresThresholdAPI(t *testing.T) 
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -172,6 +176,7 @@ func TestGetIrrigationScheduleAPI(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -215,6 +220,7 @@ func TestUpdateIrrigationScheduleAPI(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -247,6 +253,7 @@ func TestUpdateIrrigationScheduleAPI(t *testing.T) {
 func TestUpdateIrrigationScheduleMissingEnabledAPI(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
@@ -269,6 +276,7 @@ func TestDeleteIrrigationScheduleAPI(t *testing.T) {
 
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)

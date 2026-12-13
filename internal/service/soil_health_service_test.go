@@ -126,6 +126,7 @@ func TestComputeSoilHealthOnlyUnusableSensorsIsNoData(t *testing.T) {
 func TestGetSoilHealthLoadsPreferencesAndHistory(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 
 	device := db.Device{
 		ID:           3,
@@ -156,6 +157,7 @@ func TestGetSoilHealthLoadsPreferencesAndHistory(t *testing.T) {
 func TestUpdateDeviceLocationRejectsOtherUsersDevice(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUUID := uuid.New()
 
 	store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: 2, Valid: true}, nil)
@@ -169,6 +171,7 @@ func TestUpdateDeviceLocationRejectsOtherUsersDevice(t *testing.T) {
 func TestUpdateDeviceLocationSetsAndClears(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUUID := uuid.New()
 	lat, lng := -23.5, -46.6
 
@@ -192,6 +195,7 @@ func TestUpdateDeviceLocationSetsAndClears(t *testing.T) {
 func TestUpdateNameDeviceRejectsOtherUsersDevice(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	deviceUUID := uuid.New()
 
 	store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: 2, Valid: true}, nil)

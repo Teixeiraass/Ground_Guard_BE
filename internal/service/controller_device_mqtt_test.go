@@ -22,6 +22,7 @@ func TestClaimPublishesControllerConfigurationWithoutSecrets(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	controller := db.ControllerDevice{
 		ID:                  7,
@@ -76,6 +77,7 @@ func TestClaimKeepsPendingWhenMQTTPublishFails(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	controller := db.ControllerDevice{ID: 8, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
 	command := db.ControllerDeviceConfigurationCommand{Uuid: uuid.New(), ControllerDeviceID: 8, Action: mqtt.ConfigureControllerAction, Timezone: "America/Sao_Paulo"}
@@ -102,6 +104,7 @@ func TestClaimReusesActiveConfigurationCommand(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	controller := db.ControllerDevice{ID: 9, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
 	command := db.ControllerDeviceConfigurationCommand{Uuid: uuid.New(), ControllerDeviceID: 9, Status: "SENT"}

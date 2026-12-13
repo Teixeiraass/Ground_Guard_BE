@@ -30,6 +30,7 @@ func TestProcessDueIrrigationSchedulesFiresMatchingScheduleOnce(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	now := time.Now().In(time.Local)
@@ -82,6 +83,7 @@ func TestProcessDueIrrigationSchedulesSkipsAlreadyTriggeredToday(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	now := time.Now().In(time.Local)
@@ -109,6 +111,7 @@ func TestProcessScheduledIrrigationCompletionStopsExpiredDurationAction(t *testi
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	device := db.Device{
@@ -151,6 +154,7 @@ func TestProcessScheduledIrrigationCompletionStopsOnHumidityThresholdBeforeCap(t
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	device := db.Device{
@@ -195,6 +199,7 @@ func TestProcessUpcomingIrrigationNotificationsFiresWithinLeadWindow(t *testing.
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	now := time.Now().In(time.Local)
@@ -234,6 +239,7 @@ func TestProcessUpcomingIrrigationNotificationsSkipsAlreadyNotifiedToday(t *test
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	now := time.Now().In(time.Local)
@@ -261,6 +267,7 @@ func TestProcessUpcomingIrrigationNotificationsSkipsOutsideWindow(t *testing.T) 
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 
 	now := time.Now().In(time.Local)

@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -134,10 +136,18 @@ func (server *Server) HTTPHandler() http.Handler {
 	return server.router
 }
 
-// Start serves with explicit timeouts: gin's Run() has none, which lets slow
+// shutdownGrace is how long in-flight requests get to finish once a stop
+// was requested. Deploys send SIGTERM and wait; this must fit in that wait.
+const shutdownGrace = 20 * time.Second
+
+// Start serves until ctx is cancelled, then shuts down gracefully: the
+// listener closes at once (no new requests) and the ones already running
+// get shutdownGrace to finish, instead of being cut mid-response.
+//
+// The server has explicit timeouts: gin's Run() has none, which lets slow
 // clients hold connections open indefinitely (slowloris). WriteTimeout is
 // omitted because the websocket route keeps long-lived connections.
-func (server *Server) Start(address string) error {
+func (server *Server) Start(ctx context.Context, address string) error {
 	httpServer := &http.Server{
 		Addr:              address,
 		Handler:           server.router,
@@ -146,5 +156,23 @@ func (server *Server) Start(address string) error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-	return httpServer.ListenAndServe()
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- httpServer.ListenAndServe() }()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutdown requested, draining in-flight requests", slog.Duration("grace", shutdownGrace))
+	drainCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	if err := httpServer.Shutdown(drainCtx); err != nil {
+		// Websockets and anything still running past the grace period.
+		_ = httpServer.Close()
+		return fmt.Errorf("graceful shutdown incomplete: %w", err)
+	}
+	return nil
 }

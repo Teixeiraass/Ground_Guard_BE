@@ -43,8 +43,8 @@ func hashMqttPassword(password string) string {
 // Callers must have proven they may do so (owner presenting the claim
 // token). The database goes first: it refuses a UID whose credential belongs
 // to a sensor, before anything is changed on the broker.
-func setMqttCredentials(ctx context.Context, store db.Store, creds dynsec.CredentialManager, deviceUID, password string) error {
-	_, err := store.UpsertMqttDeviceCredential(ctx, db.UpsertMqttDeviceCredentialParams{
+func setMqttCredentials(ctx context.Context, q db.Querier, creds dynsec.CredentialManager, deviceUID, password string) error {
+	_, err := q.UpsertMqttDeviceCredential(ctx, db.UpsertMqttDeviceCredentialParams{
 		DeviceUid:    deviceUID,
 		PasswordHash: hashMqttPassword(password),
 		Kind:         deviceKindController,
@@ -59,12 +59,16 @@ func setMqttCredentials(ctx context.Context, store db.Store, creds dynsec.Creden
 }
 
 // revokeMqttCredentials removes a device's broker account, so it can no
-// longer connect with the password it had under its previous owner.
-func revokeMqttCredentials(ctx context.Context, store db.Store, creds dynsec.CredentialManager, deviceUID string) error {
-	if err := creds.DeleteDeviceCredentials(ctx, deviceUID); err != nil {
+// longer connect with the password it had under its previous owner. The
+// database row goes first and the broker last: called inside a transaction,
+// a broker failure rolls the row back, and a commit failure after the
+// broker accepted leaves the device locked out (re-pairing fixes it), never
+// logged in without an owner.
+func revokeMqttCredentials(ctx context.Context, q db.Querier, creds dynsec.CredentialManager, deviceUID string) error {
+	if err := q.DeleteMqttDeviceCredential(ctx, deviceUID); err != nil {
 		return err
 	}
-	return store.DeleteMqttDeviceCredential(ctx, deviceUID)
+	return creds.DeleteDeviceCredentials(ctx, deviceUID)
 }
 
 // bootstrapMqttCredentials is trust-on-first-use for devices that have no
@@ -73,15 +77,15 @@ func revokeMqttCredentials(ctx context.Context, store db.Store, creds dynsec.Cre
 // lost broker state); a different one is refused. It is also how a sensor
 // proves who it is on later registrations: nothing about an existing sensor
 // may change before this returns nil.
-func bootstrapMqttCredentials(ctx context.Context, store db.Store, creds dynsec.CredentialManager, deviceUID, password string) error {
+func bootstrapMqttCredentials(ctx context.Context, q db.Querier, creds dynsec.CredentialManager, deviceUID, password string) error {
 	hash := hashMqttPassword(password)
-	_, err := store.CreateMqttDeviceCredentialIfAbsent(ctx, db.CreateMqttDeviceCredentialIfAbsentParams{
+	_, err := q.CreateMqttDeviceCredentialIfAbsent(ctx, db.CreateMqttDeviceCredentialIfAbsentParams{
 		DeviceUid:    deviceUID,
 		PasswordHash: hash,
 		Kind:         deviceKindSensor,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		existing, getErr := store.GetMqttDeviceCredential(ctx, deviceUID)
+		existing, getErr := q.GetMqttDeviceCredential(ctx, deviceUID)
 		if getErr != nil {
 			return getErr
 		}

@@ -28,6 +28,7 @@ func TestCreateControllerDeviceAPIRequiresAdmin(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	store.EXPECT().CreateControllerDevice(gomock.Any(), gomock.Any()).Times(0)
@@ -51,6 +52,7 @@ func TestCreateControllerDeviceAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE", IsAdmin: true}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	user, _ := randomUser(t)
@@ -96,6 +98,7 @@ func TestRegisterControllerDeviceAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	created := db.ControllerDevice{
@@ -138,6 +141,7 @@ func TestRegisterControllerDeviceKeepsUnchangedExistingDevice(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	existing := db.ControllerDevice{
@@ -172,6 +176,7 @@ func TestRegisterControllerDeviceUpdatesFirmwareVersion(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	existing := db.ControllerDevice{
@@ -282,6 +287,7 @@ func TestClaimControllerDeviceByUIDAPI(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			defer ctrl.Finish()
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			store.EXPECT().GetControllerDeviceByUID(gomock.Any(), "AABBCCDDEEFF").Return(test.existing, nil)
@@ -326,6 +332,7 @@ func TestClaimWithoutProofIsABadRequest(t *testing.T) {
 	for _, body := range []string{``, `{}`, `{"mqtt_password":"` + testMqttPassword + `"}`, `{"claim_token":"` + testClaimToken + `"}`} {
 		ctrl := gomock.NewController(t)
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 
@@ -346,6 +353,7 @@ func TestControllerDeviceEndpointsValidateUIDAndAuthentication(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 		server := newTestServer(t, store)
@@ -360,6 +368,7 @@ func TestControllerDeviceEndpointsValidateUIDAndAuthentication(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl)
+		mockdb.ExpectTx(store)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 		server := newTestServer(t, store)

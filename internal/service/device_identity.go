@@ -42,8 +42,8 @@ func normalizeDeviceUID(uid string) (string, error) {
 }
 
 // ensureUIDNotController fails when a controller already uses the UID.
-func ensureUIDNotController(ctx context.Context, store db.Store, uid string) error {
-	_, err := store.GetControllerDeviceByUID(ctx, uid)
+func ensureUIDNotController(ctx context.Context, q db.Querier, uid string) error {
+	_, err := q.GetControllerDeviceByUID(ctx, uid)
 	if err == nil {
 		return ErrDeviceUIDConflict
 	}
@@ -54,8 +54,8 @@ func ensureUIDNotController(ctx context.Context, store db.Store, uid string) err
 }
 
 // ensureUIDNotSensor fails when a sensor already uses the UID.
-func ensureUIDNotSensor(ctx context.Context, store db.Store, uid string) error {
-	_, err := store.GetDeviceByUID(ctx, uid)
+func ensureUIDNotSensor(ctx context.Context, q db.Querier, uid string) error {
+	_, err := q.GetDeviceByUID(ctx, uid)
 	if err == nil {
 		return ErrDeviceUIDConflict
 	}

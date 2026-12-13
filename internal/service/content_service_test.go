@@ -18,6 +18,7 @@ func TestGetTermsAcceptanceStatusNoActiveDocument(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	store.EXPECT().GetLatestActiveLegalDocumentByType(gomock.Any(), "TERMS").Return(db.LegalDocument{}, sql.ErrNoRows)
 
 	contentService := service.NewContentService(store)
@@ -32,6 +33,7 @@ func TestGetTermsAcceptanceStatusNotYetAccepted(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(1)
 	legalDocument := db.LegalDocument{ID: 10, Type: "TERMS", Version: "1.0"}
 
@@ -56,6 +58,7 @@ func TestGetTermsAcceptanceStatusAlreadyAccepted(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(1)
 	legalDocument := db.LegalDocument{ID: 10, Type: "TERMS", Version: "1.0"}
 
@@ -78,6 +81,7 @@ func TestAcceptLegalDocumentRecordsAcceptance(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(1)
 	documentUUID := uuid.New()
 	legalDocument := db.LegalDocument{ID: 10, Uuid: documentUUID, Type: "TERMS", Version: "1.0"}
@@ -106,6 +110,7 @@ func TestAcceptLegalDocumentIsIdempotent(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
 	userID := int64(1)
 	documentUUID := uuid.New()
 	legalDocument := db.LegalDocument{ID: 10, Uuid: documentUUID, Type: "TERMS", Version: "1.0"}
