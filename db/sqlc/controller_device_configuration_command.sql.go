@@ -200,23 +200,25 @@ func (q *Queries) MarkControllerDeviceConfigurationAttempt(ctx context.Context, 
 const updateControllerDeviceConfigurationStatus = `-- name: UpdateControllerDeviceConfigurationStatus :one
 UPDATE controller_device_configuration_commands
 SET
-    status = $2,
-    error_message = $3,
-    acknowledged_at = CASE WHEN $2 = 'ACKNOWLEDGED' THEN now() ELSE acknowledged_at END,
+    -- Explicit type: the same parameter in SET and in the CASE comparison
+    -- otherwise makes Postgres reject the statement (42P08).
+    status = $1::varchar,
+    error_message = $2::text,
+    acknowledged_at = CASE WHEN $1::varchar = 'ACKNOWLEDGED' THEN now() ELSE acknowledged_at END,
     updated_at = now()
-WHERE uuid = $1
+WHERE uuid = $3
   AND status NOT IN ('ACKNOWLEDGED', 'FAILED')
 RETURNING id, uuid, controller_device_id, action, timezone, status, attempts, last_attempt_at, next_attempt_at, error_message, created_at, updated_at, acknowledged_at
 `
 
 type UpdateControllerDeviceConfigurationStatusParams struct {
-	Uuid         uuid.UUID      `json:"uuid"`
 	Status       string         `json:"status"`
 	ErrorMessage sql.NullString `json:"error_message"`
+	Uuid         uuid.UUID      `json:"uuid"`
 }
 
 func (q *Queries) UpdateControllerDeviceConfigurationStatus(ctx context.Context, arg UpdateControllerDeviceConfigurationStatusParams) (ControllerDeviceConfigurationCommand, error) {
-	row := q.db.QueryRowContext(ctx, updateControllerDeviceConfigurationStatus, arg.Uuid, arg.Status, arg.ErrorMessage)
+	row := q.db.QueryRowContext(ctx, updateControllerDeviceConfigurationStatus, arg.Status, arg.ErrorMessage, arg.Uuid)
 	var i ControllerDeviceConfigurationCommand
 	err := row.Scan(
 		&i.ID,

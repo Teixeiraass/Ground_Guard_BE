@@ -12,39 +12,10 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/gin-gonic/gin"
-	"github.com/lib/pq"
 )
 
 func (server *Server) createLoginResponse(ctx context.Context, user db.User, userAgent, clientIP string, device deviceInfo) (dto.LoginUserResponse, error) {
-	accessToken, accessPayload, err := server.tokenMaker.CreateToken(
-		user.Username,
-		user.ID,
-		user.Uuid,
-		server.config.AccessTokenDuration,
-	)
-	if err != nil {
-		return dto.LoginUserResponse{}, err
-	}
-
-	refreshToken, refreshPayload, err := server.tokenMaker.CreateToken(
-		user.Username,
-		user.ID,
-		user.Uuid,
-		server.config.RefreshTokenDuration,
-	)
-	if err != nil {
-		return dto.LoginUserResponse{}, err
-	}
-
-	session, err := server.store.CreateSession(ctx, db.CreateSessionParams{
-		ID:           refreshPayload.ID,
-		UserID:       user.ID,
-		RefreshToken: refreshToken,
-		UserAgent:    userAgent,
-		ClientIp:     clientIP,
-		IsBlocked:    false,
-		ExpiresAt:    refreshPayload.ExpiredAt,
-	})
+	tokens, err := server.sessions.Issue(ctx, user, userAgent, clientIP)
 	if err != nil {
 		return dto.LoginUserResponse{}, err
 	}
@@ -60,11 +31,11 @@ func (server *Server) createLoginResponse(ctx context.Context, user db.User, use
 	}
 
 	return dto.LoginUserResponse{
-		SessionID:             session.ID,
-		AccessToken:           accessToken,
-		AccessTokenExpiresAt:  accessPayload.ExpiredAt,
-		RefreshToken:          refreshToken,
-		RefreshTokenExpiresAt: refreshPayload.ExpiredAt,
+		SessionID:             tokens.SessionID,
+		AccessToken:           tokens.AccessToken,
+		AccessTokenExpiresAt:  tokens.AccessTokenExpiresAt,
+		RefreshToken:          tokens.RefreshToken,
+		RefreshTokenExpiresAt: tokens.RefreshTokenExpiresAt,
 		User:                  dto.NewUserResponse(user),
 	}, nil
 }
@@ -78,7 +49,7 @@ func (server *Server) createOAuthUser(ctx *gin.Context, identity oauthIdentity) 
 		return server.store.GetUserByID(ctx, oauthIdentityRow.UserID)
 	}
 
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return db.User{}, err
 	}
 
@@ -89,7 +60,7 @@ func (server *Server) createOAuthUser(ctx *gin.Context, identity oauthIdentity) 
 	identity.Email = service.NormalizeEmail(identity.Email)
 
 	user, err := server.store.GetUserByEmail(ctx, identity.Email)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return db.User{}, err
 	}
 
@@ -102,7 +73,7 @@ func (server *Server) createOAuthUser(ctx *gin.Context, identity oauthIdentity) 
 		}
 	}
 
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		hashedPassword, err := util.HashPassword(secureRandomString())
 		if err != nil {
 			return db.User{}, err
@@ -119,7 +90,7 @@ func (server *Server) createOAuthUser(ctx *gin.Context, identity oauthIdentity) 
 			},
 		})
 		if err != nil {
-			if pqErr, ok := err.(*pq.Error); ok && pqErr.Code.Name() == "unique_violation" {
+			if _, unique := util.UniqueViolation(err); unique {
 				user, err = server.store.GetUserByEmail(ctx, identity.Email)
 				if err != nil {
 					return db.User{}, err
@@ -131,7 +102,7 @@ func (server *Server) createOAuthUser(ctx *gin.Context, identity oauthIdentity) 
 	}
 
 	if err := server.linkOAuthIdentity(ctx, user, identity); err != nil {
-		if pqErr, ok := err.(*pq.Error); ok && pqErr.Code.Name() == "unique_violation" {
+		if _, unique := util.UniqueViolation(err); unique {
 			oauthIdentityRow, lookupErr := server.store.GetOAuthIdentityByProviderAndSubject(ctx, db.GetOAuthIdentityByProviderAndSubjectParams{
 				Provider:        identity.Provider,
 				ProviderSubject: identity.Subject,

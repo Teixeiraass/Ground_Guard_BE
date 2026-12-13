@@ -130,7 +130,9 @@ func TestIntegrationExpiredResetTokenCannotBeConsumed(t *testing.T) {
 	user := createRandomUser(t)
 	hash := util.HashToken(util.RandomString(32))
 	_, err := testQueries.CreatePasswordResetToken(ctx, CreatePasswordResetTokenParams{
-		UserID: user.ID, TokenHash: hash, ExpiresAt: time.Now().Add(-time.Minute),
+		// An hour, not a minute: the database clock (Docker) can lag the
+		// host by more than a minute after the machine sleeps.
+		UserID: user.ID, TokenHash: hash, ExpiresAt: time.Now().Add(-time.Hour),
 	})
 	require.NoError(t, err)
 	_, err = testQueries.ConsumePasswordResetToken(ctx, hash)

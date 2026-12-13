@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -36,7 +37,7 @@ func (server *Server) GetTutorial(ctx *gin.Context) {
 
 	tutorial, err := server.ContentService.GetTutorial(ctx, tutorialUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}

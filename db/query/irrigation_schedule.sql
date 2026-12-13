@@ -19,9 +19,15 @@ WHERE user_id = $1
 ORDER BY start_time, id;
 
 -- name: ListEnabledIrrigationSchedules :many
-SELECT *
-FROM irrigation_schedules
-WHERE enabled = true;
+-- Only schedules whose author is still an active user AND still owns the
+-- device. A schedule left behind by a previous owner (or by a banned or
+-- deleted account) must never water someone else's garden.
+SELECT s.*
+FROM irrigation_schedules s
+JOIN users u ON u.id = s.user_id AND u.status = 'ACTIVE'
+JOIN devices d ON d.id = s.device_id
+JOIN controller_devices c ON c.id = d.controller_device_id AND c.user_id = s.user_id
+WHERE s.enabled = true;
 
 -- name: GetIrrigationSchedule :one
 SELECT *
@@ -63,3 +69,13 @@ WHERE id = $1;
 DELETE FROM irrigation_schedules
 WHERE uuid = $1 AND user_id = $2
 RETURNING uuid;
+
+
+-- name: DeleteIrrigationSchedulesForDevice :exec
+DELETE FROM irrigation_schedules
+WHERE device_id = $1;
+
+-- name: DeleteIrrigationSchedulesForController :exec
+DELETE FROM irrigation_schedules s
+WHERE s.controller_device_id = $1
+   OR s.device_id IN (SELECT d.id FROM devices d WHERE d.controller_device_id = $1);

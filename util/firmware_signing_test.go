@@ -4,12 +4,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,21 +25,76 @@ func writeKey(t *testing.T, curve elliptic.Curve) (string, *ecdsa.PrivateKey) {
 	return path, key
 }
 
-func TestFirmwareSignatureVerifiesWithPublicKey(t *testing.T) {
+func writePublicKey(t *testing.T, key *ecdsa.PublicKey) string {
+	der, err := x509.MarshalPKIXPublicKey(key)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "key.pub.pem")
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644))
+	return path
+}
+
+const testImageHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// The signed string is a contract with the controller firmware, which
+// rebuilds it byte for byte. This vector was computed on the firmware side.
+func TestFirmwareManifestDigestMatchesTheFirmware(t *testing.T) {
+	digest := firmwareManifestDigest("1.0.1", testImageHash, 1234)
+	require.Equal(t, "28d362f2cdbd4003c057f54e1377ed8a69e42a3b5611ca73e3d89a912dc62028", hex.EncodeToString(digest))
+
+	// The hash is signed in lowercase whatever case it arrives in.
+	require.Equal(t, digest, firmwareManifestDigest("1.0.1", strings.ToUpper(testImageHash), 1234))
+}
+
+func TestFirmwareManifestSignatureRoundTrip(t *testing.T) {
 	path, original := writeKey(t, elliptic.P256())
-	key, err := LoadFirmwareSigningKey(path)
+	signingKey, err := LoadFirmwareSigningKey(path)
+	require.NoError(t, err)
+	verifyKey, err := LoadFirmwareVerifyKey(writePublicKey(t, &original.PublicKey))
 	require.NoError(t, err)
 
-	digest := sha256.Sum256([]byte("firmware image"))
-	sigB64, err := SignFirmwareDigest(key, digest[:])
+	signature, err := SignFirmwareManifest(signingKey, "1.2.0", testImageHash, 4096)
 	require.NoError(t, err)
-	sig, err := base64.StdEncoding.DecodeString(sigB64)
+	require.NoError(t, VerifyFirmwareManifest(verifyKey, "1.2.0", testImageHash, 4096, signature))
+}
+
+// What the signature must bind: an old signed image can't be republished
+// under another version, with another size, or with another image.
+func TestFirmwareManifestSignatureBindsVersionHashAndSize(t *testing.T) {
+	_, key := writeKey(t, elliptic.P256())
+	signature, err := SignFirmwareManifest(key, "1.2.0", testImageHash, 4096)
+	require.NoError(t, err)
+	pub := &key.PublicKey
+
+	otherHash := strings.Repeat("b", 64)
+	require.ErrorIs(t, VerifyFirmwareManifest(pub, "1.3.0", testImageHash, 4096, signature), ErrInvalidFirmwareSignature)
+	require.ErrorIs(t, VerifyFirmwareManifest(pub, "1.2.0", otherHash, 4096, signature), ErrInvalidFirmwareSignature)
+	require.ErrorIs(t, VerifyFirmwareManifest(pub, "1.2.0", testImageHash, 4097, signature), ErrInvalidFirmwareSignature)
+}
+
+func TestFirmwareManifestRejectsForeignKeyAndGarbage(t *testing.T) {
+	_, key := writeKey(t, elliptic.P256())
+	_, other := writeKey(t, elliptic.P256())
+	signature, err := SignFirmwareManifest(other, "1.2.0", testImageHash, 4096)
 	require.NoError(t, err)
 
-	require.True(t, ecdsa.VerifyASN1(&original.PublicKey, digest[:], sig))
+	require.ErrorIs(t, VerifyFirmwareManifest(&key.PublicKey, "1.2.0", testImageHash, 4096, signature), ErrInvalidFirmwareSignature)
+	for _, bad := range []string{"", "not base64 !!", "AAAA"} {
+		require.ErrorIs(t, VerifyFirmwareManifest(&key.PublicKey, "1.2.0", testImageHash, 4096, bad), ErrInvalidFirmwareSignature)
+	}
+}
 
-	tampered := sha256.Sum256([]byte("evil image"))
-	require.False(t, ecdsa.VerifyASN1(&original.PublicKey, tampered[:], sig))
+// The API must never be handed the private key by mistake.
+func TestLoadFirmwareVerifyKeyRefusesAPrivateKey(t *testing.T) {
+	privatePath, key := writeKey(t, elliptic.P256())
+	_, err := LoadFirmwareVerifyKey(privatePath)
+	require.Error(t, err)
+
+	_, err = LoadFirmwareVerifyKey(writePublicKey(t, &key.PublicKey))
+	require.NoError(t, err)
+
+	_, wrongCurve := writeKey(t, elliptic.P384())
+	_, err = LoadFirmwareVerifyKey(writePublicKey(t, &wrongCurve.PublicKey))
+	require.Error(t, err)
 }
 
 func TestLoadFirmwareSigningKeyRejectsWrongCurveAndGarbage(t *testing.T) {

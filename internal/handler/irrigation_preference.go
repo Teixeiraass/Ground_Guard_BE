@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
 
@@ -33,7 +34,7 @@ func (server *Server) CreateIrrigationPreference(ctx *gin.Context) {
 
 	irrigationPreference, err := server.IrrigationService.CreateIrrigationPreference(ctx, req, ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload).UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -72,7 +73,7 @@ func (server *Server) GetIrrigationPreference(ctx *gin.Context) {
 
 	irrigationPreference, err := server.IrrigationService.GetIrrigationPreference(ctx, irrigationPreferenceUUID, ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload).UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -111,7 +112,7 @@ func (server *Server) GetIrrigationPreferenceByDevice(ctx *gin.Context) {
 
 	irrigationPreference, err := server.IrrigationService.GetIrrigationPreferenceByDevice(ctx, deviceUUID, ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload).UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}

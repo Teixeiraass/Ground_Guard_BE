@@ -4,14 +4,10 @@ package e2e
 
 import (
 	"bytes"
-	"crypto/ecdsa"
 	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/pem"
+	"github.com/Teixeiraass/ground_guard_be/util"
 	"net/http"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -121,38 +117,57 @@ func TestE2E_WebSocketRejectsForeignBrowserOrigins(t *testing.T) {
 	if conn != nil {
 		conn.Close()
 	}
+	if rsp != nil {
+		defer rsp.Body.Close()
+	}
 	require.Error(t, err, "cross-site websocket hijacking must be refused")
 	require.NotNil(t, rsp)
 	require.Equal(t, http.StatusForbidden, rsp.StatusCode)
 }
 
-// The controller trusts an image only if its signature verifies with the
-// public key compiled into the firmware: check the API produces exactly that.
+// The controller trusts a release only if the signature verifies, with the
+// public key compiled into the firmware, over the version, the image hash
+// and its size. The API holds no private key: it stores what the release
+// engineer signed offline and refuses everything else.
 func TestE2E_PublishedFirmwareIsSignedForTheDevice(t *testing.T) {
 	admin := newUser(t)
 	makeAdmin(t, admin)
 
 	image := append([]byte{0xE9}, bytes.Repeat([]byte(randomHex(32)), 512)...)
-	status, raw := publishFirmware(t, admin, nextFirmwareVersion(t), image)
+	version := nextFirmwareVersion(t)
+
+	// Even an admin can't publish what wasn't signed for this exact release.
+	status, raw := publishFirmwareSigned(t, admin, version, image, "")
+	require.Equalf(t, http.StatusBadRequest, status, "unsigned: %s", raw)
+	status, raw = publishFirmwareSigned(t, admin, version, image, signFirmware(t, "0.0.1", image))
+	require.Equalf(t, http.StatusBadRequest, status, "signed for another version: %s", raw)
+	require.Contains(t, string(raw), "invalid_signature")
+	status, raw = publishFirmwareSigned(t, admin, version, image, signFirmware(t, version, append(image, 0x00)))
+	require.Equalf(t, http.StatusBadRequest, status, "signed for another image: %s", raw)
+
+	status, raw = publishFirmware(t, admin, version, image)
 	require.Equalf(t, http.StatusCreated, status, "publish: %s", raw)
 
 	var manifest obj
 	anonymous(t).expect(http.MethodGet, "/firmware/manifest", nil, http.StatusOK, &manifest)
 
-	pubPEM, err := os.ReadFile(filepath.Join("..", "keys", "firmware_signing_dev.pub.pem"))
+	pub, err := util.LoadFirmwareVerifyKey(filepath.Join("..", "keys", "firmware_signing_dev.pub.pem"))
 	require.NoError(t, err)
-	block, _ := pem.Decode(pubPEM)
-	require.NotNil(t, block)
-	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
-	require.NoError(t, err)
-	pub := parsed.(*ecdsa.PublicKey)
 
-	sig, err := base64.StdEncoding.DecodeString(manifest["signature"].(string))
-	require.NoError(t, err)
 	digest := sha256.Sum256(image)
-	require.Equal(t, hex.EncodeToString(digest[:]), manifest["sha256"])
-	require.True(t, ecdsa.VerifyASN1(pub, digest[:], sig), "firmware public key must accept the signature")
+	sum := hex.EncodeToString(digest[:])
+	size := int64(manifest["size"].(float64))
+	signature := manifest["signature"].(string)
+	require.Equal(t, sum, manifest["sha256"])
+	require.Equal(t, version, manifest["version"])
+	require.EqualValues(t, len(image), size)
 
+	// What the device checks.
+	require.NoError(t, util.VerifyFirmwareManifest(pub, version, sum, size, signature))
+
+	// What a network attacker would try: the same signed image presented
+	// as a newer version (downgrade), or a modified image.
+	require.Error(t, util.VerifyFirmwareManifest(pub, "99.0.0", sum, size, signature))
 	tampered := sha256.Sum256(append(image, 0x00))
-	require.False(t, ecdsa.VerifyASN1(pub, tampered[:], sig), "a modified image must not verify")
+	require.Error(t, util.VerifyFirmwareManifest(pub, version, hex.EncodeToString(tampered[:]), size+1, signature))
 }

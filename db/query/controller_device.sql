@@ -81,3 +81,16 @@ SET
     is_online = @is_online
 WHERE UPPER(controller_device_uid) = UPPER(CAST(@controller_device_uid AS TEXT))
 RETURNING *;
+
+-- name: SetControllerDeviceClaimHashIfAbsent :one
+-- First hash wins (the controller registers it on its first connection);
+-- a different hash later never replaces it.
+UPDATE controller_devices
+SET claim_hash = $2
+WHERE id = $1 AND claim_hash IS NULL
+RETURNING *;
+
+-- name: ClearControllerDeviceClaimHash :exec
+UPDATE controller_devices
+SET claim_hash = NULL
+WHERE id = $1;

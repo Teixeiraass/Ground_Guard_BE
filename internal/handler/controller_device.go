@@ -22,7 +22,7 @@ func (server *Server) CreateControllerDevice(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	controllerDevice, err := server.ControllerDeviceService.CreateControllerDevice(ctx, req, authPayload.UserID)
 	if err != nil {
-		if err.Error() == "unique_violation" {
+		if errors.Is(err, service.ErrAlreadyExists) {
 			ctx.JSON(http.StatusConflict, errorResponse(err))
 			return
 		}
@@ -50,15 +50,7 @@ func (server *Server) RegisterControllerDevice(ctx *gin.Context) {
 	}
 	controllerDevice, err := server.ControllerDeviceService.RegisterControllerDevice(ctx, req)
 	if err != nil {
-		if errors.Is(err, service.ErrInvalidControllerDeviceUID) {
-			ctx.JSON(http.StatusBadRequest, errorResponse(err))
-			return
-		}
-		if errors.Is(err, service.ErrControllerDeviceConflict) {
-			ctx.JSON(http.StatusConflict, errorResponse(err))
-			return
-		}
-		serverError(ctx, err)
+		controllerDeviceError(ctx, err)
 		return
 	}
 	ctx.JSON(http.StatusOK, dto.NewControllerDeviceResponse(*controllerDevice))
@@ -129,7 +121,12 @@ func (server *Server) GetControllerDeviceByUID(ctx *gin.Context) {
 // @Router /controller-devices/claim/{uid} [put]
 func (server *Server) ClaimControllerDeviceByUID(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
-	controllerDevice, configuration, err := server.ControllerDeviceService.ClaimControllerDeviceByUID(ctx, ctx.Param("uid"), authPayload.UserID)
+	var req dto.ClaimControllerDeviceRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+	controllerDevice, configuration, err := server.ControllerDeviceService.ClaimControllerDeviceByUID(ctx, ctx.Param("uid"), authPayload.UserID, req)
 	if err != nil {
 		controllerDeviceError(ctx, err)
 		return
@@ -245,11 +242,39 @@ func controllerDeviceError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusConflict, errorResponse(err))
 		return
 	}
-	if err == sql.ErrNoRows {
+	if errors.Is(err, service.ErrInvalidMqttPassword) ||
+		errors.Is(err, service.ErrInvalidClaimToken) ||
+		errors.Is(err, service.ErrInvalidClaimHash) {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+	// Codes the app acts on: retry while the controller is still joining
+	// Wi-Fi, or tell the user to pair again.
+	if errors.Is(err, service.ErrControllerClaimNotReady) {
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "claim_not_ready"})
+		return
+	}
+	if errors.Is(err, service.ErrControllerClaimRejected) {
+		ctx.JSON(http.StatusForbidden, gin.H{"error": err.Error(), "code": "claim_token_invalid"})
+		return
+	}
+	if errors.Is(err, service.ErrControllerClaimHashConflict) {
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "claim_hash_conflict"})
+		return
+	}
+	if errors.Is(err, service.ErrDeviceUIDConflict) {
+		ctx.JSON(http.StatusConflict, errorResponse(err))
+		return
+	}
+	if errors.Is(err, service.ErrMqttUnavailable) {
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "broker MQTT indisponível, tente novamente"})
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
 		ctx.JSON(http.StatusNotFound, errorResponse(err))
 		return
 	}
-	if err.Error() == "device doesn't belong to authenticated user" {
+	if errors.Is(err, service.ErrDeviceNotOwned) {
 		ctx.JSON(http.StatusForbidden, errorResponse(err))
 		return
 	}

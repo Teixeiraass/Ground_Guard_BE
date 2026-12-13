@@ -42,10 +42,12 @@ RETURNING *;
 -- name: UpdateControllerDeviceConfigurationStatus :one
 UPDATE controller_device_configuration_commands
 SET
-    status = $2,
-    error_message = $3,
-    acknowledged_at = CASE WHEN $2 = 'ACKNOWLEDGED' THEN now() ELSE acknowledged_at END,
+    -- Explicit type: the same parameter in SET and in the CASE comparison
+    -- otherwise makes Postgres reject the statement (42P08).
+    status = sqlc.arg(status)::varchar,
+    error_message = sqlc.narg(error_message)::text,
+    acknowledged_at = CASE WHEN sqlc.arg(status)::varchar = 'ACKNOWLEDGED' THEN now() ELSE acknowledged_at END,
     updated_at = now()
-WHERE uuid = $1
+WHERE uuid = sqlc.arg(uuid)
   AND status NOT IN ('ACKNOWLEDGED', 'FAILED')
 RETURNING *;

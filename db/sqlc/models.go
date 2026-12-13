@@ -33,6 +33,7 @@ type ControllerDevice struct {
 	OtaRequestedAt        sql.NullTime   `json:"ota_requested_at"`
 	OtaUpdatedAt          sql.NullTime   `json:"ota_updated_at"`
 	UpdateNotifiedVersion sql.NullString `json:"update_notified_version"`
+	ClaimHash             sql.NullString `json:"claim_hash"`
 }
 
 type ControllerDeviceConfigurationCommand struct {
@@ -232,6 +233,14 @@ type LegalDocument struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type MqttDeviceCredential struct {
+	DeviceUid    string    `json:"device_uid"`
+	PasswordHash string    `json:"password_hash"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Kind         string    `json:"kind"`
+}
+
 type Notification struct {
 	ID        int64        `json:"id"`
 	Uuid      uuid.UUID    `json:"uuid"`
@@ -284,14 +293,15 @@ type PushToken struct {
 }
 
 type Session struct {
-	ID           uuid.UUID `json:"id"`
-	UserID       int64     `json:"user_id"`
-	RefreshToken string    `json:"refresh_token"`
-	UserAgent    string    `json:"user_agent"`
-	ClientIp     string    `json:"client_ip"`
-	IsBlocked    bool      `json:"is_blocked"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           uuid.UUID    `json:"id"`
+	UserID       int64        `json:"user_id"`
+	RefreshToken string       `json:"refresh_token"`
+	UserAgent    string       `json:"user_agent"`
+	ClientIp     string       `json:"client_ip"`
+	IsBlocked    bool         `json:"is_blocked"`
+	ExpiresAt    time.Time    `json:"expires_at"`
+	CreatedAt    time.Time    `json:"created_at"`
+	RotatedAt    sql.NullTime `json:"rotated_at"`
 }
 
 type SupportMessage struct {

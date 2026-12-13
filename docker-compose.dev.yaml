@@ -17,11 +17,15 @@ services:
     image: eclipse-mosquitto:2
     restart: unless-stopped
     ports:
-      - "1883:1883" # Keep MQTT open for IoT devices
+      # Devices only over TLS. 1883 stays inside the docker network for the API.
+      - "8883:8883"
     volumes:
       - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf
-      - ./mqtt/acl.conf:/mosquitto/config/acl.conf:ro
-      - ./mqtt/passwd:/mosquitto/config/passwd:ro
+      # Created by `make mqtt-init` (dynsec database) and `make mqtt-certs`.
+      - ./mqtt/state:/mosquitto/config/dynsec
+      - ./mqtt/certs/ca.crt:/mosquitto/certs/ca.crt:ro
+      - ./mqtt/certs/server.crt:/mosquitto/certs/server.crt:ro
+      - ./mqtt/certs/server.key:/mosquitto/certs/server.key:ro
 
   api:
     build:
@@ -33,7 +37,14 @@ services:
     # DB_SOURCE, MQTT_BROKER_URL, Google OAuth, etc., should be configured in the .env file on the server.
     # Ex: DB_SOURCE=postgresql://root:secret@postgres:5432/ground_guard?sslmode=disable
     # Ex: MQTT_BROKER_URL=tcp://mosquitto:1883
-    # Required: MQTT_USERNAME=ground-guard-api and MQTT_PASSWORD (see mqtt/passwd)
+    # Required: MQTT_USERNAME=ground-guard-api and MQTT_PASSWORD (same as used by make mqtt-init)
+    # Required in .env too: TOKEN_SYMMETRIC_KEY (32 random chars, `openssl rand -base64 24`).
+    environment:
+      GIN_MODE: release
+      # Caddy is the only thing that reaches the API, from the compose
+      # network. Trusting it lets the API see each client's real IP; without
+      # it every user shares one rate-limit bucket (Caddy's address).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
     depends_on:
       - postgres
       - mosquitto

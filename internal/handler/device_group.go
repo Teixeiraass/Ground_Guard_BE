@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -41,7 +42,7 @@ func (server *Server) GetGroupStatistics(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	stats, err := server.DeviceGroupService.GetGroupStatistics(ctx, authPayload.UserID, groupUUID, date, ctx.Query("period"))
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -118,7 +119,7 @@ func (server *Server) GetDeviceGroup(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	group, err := server.DeviceGroupService.GetGroup(ctx, authPayload.UserID, groupUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -157,7 +158,7 @@ func (server *Server) UpdateDeviceGroupName(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	group, err := server.DeviceGroupService.RenameGroup(ctx, authPayload.UserID, groupUUID, req.Name)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -193,7 +194,7 @@ func (server *Server) DeleteDeviceGroup(ctx *gin.Context) {
 
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	if err := server.DeviceGroupService.DeleteGroup(ctx, authPayload.UserID, groupUUID); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -233,7 +234,7 @@ func (server *Server) TriggerGroupIrrigationCommand(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	results, err := server.DeviceGroupService.TriggerGroupIrrigation(ctx, authPayload.UserID, groupUUID, req.Action)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -273,7 +274,7 @@ func (server *Server) CreateGroupSchedule(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	schedules, err := server.DeviceGroupService.CreateGroupSchedule(ctx, authPayload.UserID, groupUUID, req)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}

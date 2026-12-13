@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,9 +24,11 @@ func TestAuthMiddleware(t *testing.T) {
 	require.NoError(t, err)
 
 	testCases := []struct {
-		name          string
-		setupAuth     func(t *testing.T, request *http.Request, tokenMaker token.Maker)
-		buildStubs    func(store *mockdb.MockStore)
+		name       string
+		setupAuth  func(t *testing.T, request *http.Request, tokenMaker token.Maker)
+		buildStubs func(store *mockdb.MockStore)
+		// session overrides the session lookup; nil means a live session.
+		session       func(store *mockdb.MockStore)
 		checkResponse func(t *testing.T, recorder *httptest.ResponseRecorder)
 	}{
 		{
@@ -162,6 +165,70 @@ func TestAuthMiddleware(t *testing.T) {
 				require.Equal(t, http.StatusForbidden, recorder.Code)
 			},
 		},
+		{
+			name: "BlockedSessionRevokesTheToken",
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				AddAuthorization(t, request, tokenMaker, AuthorizationTypeBearer, "user", util.RandomInt(1, 10), util.RandomUuid(), time.Minute)
+			},
+			session: func(store *mockdb.MockStore) {
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).Return(db.Session{IsBlocked: true}, nil)
+			},
+			buildStubs: func(store *mockdb.MockStore) {
+				store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusUnauthorized, recorder.Code)
+				require.Contains(t, recorder.Body.String(), `"code":"TOKEN_REVOKED"`)
+			},
+		},
+		{
+			name: "UnknownSessionIsRejected",
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				AddAuthorization(t, request, tokenMaker, AuthorizationTypeBearer, "user", util.RandomInt(1, 10), util.RandomUuid(), time.Minute)
+			},
+			session: func(store *mockdb.MockStore) {
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).Return(db.Session{}, sql.ErrNoRows)
+			},
+			buildStubs: func(store *mockdb.MockStore) {
+				store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusUnauthorized, recorder.Code)
+			},
+		},
+		{
+			name: "RefreshTokenIsNotABearer",
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				refreshToken, _, err := tokenMaker.CreateRefreshToken(
+					token.Subject{Username: "user", UserID: 1, UserUUID: util.RandomUuid()}, time.Hour)
+				require.NoError(t, err)
+				request.Header.Set(AuthorizationHeaderKey, "Bearer "+refreshToken)
+			},
+			session: func(store *mockdb.MockStore) {
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).Times(0)
+			},
+			buildStubs: func(store *mockdb.MockStore) {
+				store.EXPECT().GetUser(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusUnauthorized, recorder.Code)
+			},
+		},
+		{
+			name: "DatabaseErrorIsNotLeaked",
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				AddAuthorization(t, request, tokenMaker, AuthorizationTypeBearer, "user", util.RandomInt(1, 10), util.RandomUuid(), time.Minute)
+			},
+			session: func(store *mockdb.MockStore) {
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).
+					Return(db.Session{}, errors.New("dial tcp 10.0.0.5:5432: connection refused"))
+			},
+			buildStubs: func(store *mockdb.MockStore) {},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+				require.NotContains(t, recorder.Body.String(), "10.0.0.5")
+			},
+		},
 	}
 
 	for i := range testCases {
@@ -171,6 +238,11 @@ func TestAuthMiddleware(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			if tc.session != nil {
+				tc.session(store)
+			} else {
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+			}
 			tc.buildStubs(store)
 
 			router := gin.New()

@@ -11,6 +11,11 @@ type CreateDeviceRequest struct {
 	DeviceUid string `json:"device_uid" binding:"required"`
 	Name      string `json:"name" binding:"required"`
 	Status    string `json:"status" binding:"required,oneof=ATIVO INATIVO"`
+	// MqttPassword is the broker secret the sensor generated on first boot.
+	// The first one registered for a UID wins (trust on first use); it is
+	// required on /devices/register, where it is the sensor's only proof of
+	// identity.
+	MqttPassword string `json:"mqtt_password"`
 }
 
 // AssignDeviceToGroupRequest sets or clears the device's group. GroupUuid

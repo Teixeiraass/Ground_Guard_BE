@@ -13,8 +13,10 @@ import (
 	appoauth "github.com/Teixeiraass/ground_guard_be/internal/oauth"
 	"github.com/Teixeiraass/ground_guard_be/internal/routes"
 	"github.com/Teixeiraass/ground_guard_be/internal/service"
+	"github.com/Teixeiraass/ground_guard_be/internal/session"
 	"github.com/Teixeiraass/ground_guard_be/internal/worker"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
+	"github.com/Teixeiraass/ground_guard_be/mqtt/dynsec"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/subscriber"
 	"github.com/Teixeiraass/ground_guard_be/push"
 	"github.com/Teixeiraass/ground_guard_be/token"
@@ -27,6 +29,7 @@ type Server struct {
 	config                  util.Config
 	store                   db.Store
 	tokenMaker              token.Maker
+	sessions                *session.Manager
 	oauthService            *appoauth.Service
 	mqttClient              client.Client
 	router                  *gin.Engine
@@ -57,16 +60,17 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 	go hub.Run()
 
 	notificationService := service.NewNotificationService(store, hub, pushSender)
-	var signingKey *ecdsa.PrivateKey
-	if config.FirmwareSigningKeyFile != "" {
-		signingKey, err = util.LoadFirmwareSigningKey(config.FirmwareSigningKeyFile)
+	var firmwareVerifyKey *ecdsa.PublicKey
+	if config.FirmwareVerifyKeyFile != "" {
+		firmwareVerifyKey, err = util.LoadFirmwareVerifyKey(config.FirmwareVerifyKeyFile)
 		if err != nil {
-			return nil, fmt.Errorf("cannot load firmware signing key: %w", err)
+			return nil, fmt.Errorf("cannot load firmware verification key: %w", err)
 		}
 	} else {
-		log.Println("FIRMWARE_SIGNING_KEY_FILE not set: firmware publishing is disabled")
+		log.Println("FIRMWARE_SIGNING_PUBLIC_KEY_FILE not set: firmware publishing is disabled")
 	}
-	firmwareService := service.NewFirmwareService(store, mqttClient, hub, notificationService, config.FirmwareStorageDir, signingKey)
+	mqttCredentials := dynsec.NewManager(mqttClient)
+	firmwareService := service.NewFirmwareService(store, mqttClient, hub, notificationService, config.FirmwareStorageDir, firmwareVerifyKey)
 
 	if config.MQTTEnabled {
 		sub := subscriber.NewTelemetrySubscriber(mqttClient, store, hub)
@@ -93,12 +97,13 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 		config:                  config,
 		store:                   store,
 		tokenMaker:              tokenMaker,
+		sessions:                session.NewManager(store, tokenMaker, config),
 		oauthService:            appoauth.NewService(config),
 		mqttClient:              mqttClient,
 		Hub:                     hub,
 		WSHandler:               wsHandler,
-		DeviceService:           service.NewDeviceService(store),
-		ControllerDeviceService: service.NewControllerDeviceService(store, mqttClient),
+		DeviceService:           service.NewDeviceService(store, mqttCredentials),
+		ControllerDeviceService: service.NewControllerDeviceServiceWithCredentials(store, mqttClient, mqttCredentials),
 		UserService:             service.NewUserService(store, tokenMaker, config),
 		IrrigationService:       irrigationService,
 		ContentService:          service.NewContentService(store),

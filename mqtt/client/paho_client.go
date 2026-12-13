@@ -16,6 +16,8 @@ type PahoClient struct {
 	client      mqttgo.Client
 	topicPrefix string
 	onConnect   func()
+	// intake bounds how much device traffic the API will take on.
+	intake *intake
 }
 
 func NewPahoClient(config util.Config) (Client, error) {
@@ -42,7 +44,7 @@ func NewPahoClient(config util.Config) (Client, error) {
 	opts.SetConnectRetryInterval(5 * time.Second)
 	opts.SetKeepAlive(30 * time.Second)
 	opts.SetOrderMatters(false)
-	pahoClient := &PahoClient{topicPrefix: topicPrefix}
+	pahoClient := &PahoClient{topicPrefix: topicPrefix, intake: newIntake(intakeWorkers, intakeQueueSize)}
 	opts.SetOnConnectHandler(func(mqttgo.Client) {
 		if pahoClient.onConnect != nil {
 			pahoClient.onConnect()
@@ -74,7 +76,7 @@ func (c *PahoClient) Publish(topic string, payload []byte) error {
 
 func (c *PahoClient) Subscribe(topic string, handler MessageHandler) error {
 	token := c.client.Subscribe(topic, 1, func(_ mqttgo.Client, msg mqttgo.Message) {
-		handler(msg.Topic(), msg.Payload())
+		c.intake.dispatch(handler, msg.Topic(), msg.Payload())
 	})
 	token.Wait()
 	return token.Error()

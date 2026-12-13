@@ -7,7 +7,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +21,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"github.com/Teixeiraass/ground_guard_be/mqtt"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
+	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/Teixeiraass/ground_guard_be/websocket"
 	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
@@ -46,8 +46,8 @@ func (f *fakeMqtt) Publish(topic string, payload []byte) error {
 	return nil
 }
 func (f *fakeMqtt) Subscribe(string, client.MessageHandler) error { return nil }
-func (f *fakeMqtt) Close()                                         {}
-func (f *fakeMqtt) TopicPrefix() string                            { return "ground-guard" }
+func (f *fakeMqtt) Close()                                        {}
+func (f *fakeMqtt) TopicPrefix() string                           { return "ground-guard" }
 
 type firmwareFixture struct {
 	store    *mockdb.MockStore
@@ -70,7 +70,7 @@ func newFirmwareFixture(t *testing.T) firmwareFixture {
 		store:    store,
 		mqtt:     fakeClient,
 		notifier: notifier,
-		svc:      service.NewFirmwareService(store, fakeClient, websocket.NewHub(), notifier, dir, key),
+		svc:      service.NewFirmwareService(store, fakeClient, websocket.NewHub(), notifier, dir, &key.PublicKey),
 		dir:      dir,
 		key:      key,
 	}
@@ -85,6 +85,16 @@ func TestPublishReleaseRefusesWithoutSigningKey(t *testing.T) {
 	_, err := svc.PublishRelease(context.Background(),
 		dto.PublishFirmwareForm{Version: "1.1.0", Build: "1"}, bytes.NewReader(espImage(64)))
 	require.ErrorIs(t, err, service.ErrFirmwareSigningDisabled)
+}
+
+// sign does what cmd/firmware-sign does, offline, with the private key the
+// API never sees.
+func (f firmwareFixture) sign(t *testing.T, version string, image []byte) string {
+	t.Helper()
+	sum := sha256.Sum256(image)
+	signature, err := util.SignFirmwareManifest(f.key, version, hex.EncodeToString(sum[:]), int64(len(image)))
+	require.NoError(t, err)
+	return signature
 }
 
 func espImage(size int) []byte {
@@ -123,9 +133,8 @@ func TestPublishReleaseStoresImageAndNotifiesOutdatedOwners(t *testing.T) {
 			require.Equal(t, "1.1.0", arg.Version)
 			require.Equal(t, int64(len(img)), arg.FileSize)
 			require.Equal(t, hex.EncodeToString(sum[:]), arg.Sha256)
-			sig, err := base64.StdEncoding.DecodeString(arg.Signature)
-			require.NoError(t, err)
-			require.True(t, ecdsa.VerifyASN1(&f.key.PublicKey, sum[:], sig), "release must be signed over the image digest")
+			require.NoError(t, util.VerifyFirmwareManifest(&f.key.PublicKey, arg.Version, arg.Sha256, arg.FileSize, arg.Signature),
+				"the stored signature must be the one that covers version, hash and size")
 			stored, err := os.ReadFile(arg.FilePath)
 			require.NoError(t, err)
 			require.Equal(t, img, stored)
@@ -136,10 +145,41 @@ func TestPublishReleaseStoresImageAndNotifiesOutdatedOwners(t *testing.T) {
 	f.store.EXPECT().MarkControllerUpdateNotified(gomock.Any(), gomock.Any()).Times(2).Return(nil)
 
 	_, err := f.svc.PublishRelease(context.Background(),
-		dto.PublishFirmwareForm{Version: "1.1.0", Build: "2"}, bytes.NewReader(img))
+		dto.PublishFirmwareForm{Version: "1.1.0", Build: "2", Signature: f.sign(t, "1.1.0", img)}, bytes.NewReader(img))
 	require.NoError(t, err)
 	require.Equal(t, 1, f.notifier.calls, "only the outdated controller without auto-update is notified")
 	require.Equal(t, service.NotificationTypeFirmwareUpdate, f.notifier.notifType)
+}
+
+// The API holds no private key, so it can't sign anything: an upload is
+// accepted only with a signature made offline for exactly this release.
+func TestPublishReleaseRejectsUnsignedOrMismatchedImages(t *testing.T) {
+	img := espImage(4096)
+	other := espImage(2048)
+
+	cases := map[string]func(f firmwareFixture) string{
+		"no signature":                 func(firmwareFixture) string { return "" },
+		"garbage":                      func(firmwareFixture) string { return "bm90IGEgc2lnbmF0dXJl" },
+		"signed for another version":   func(f firmwareFixture) string { return f.sign(t, "1.0.5", img) },
+		"signed for another image":     func(f firmwareFixture) string { return f.sign(t, "1.1.0", other) },
+		"signed with someone else key": func(firmwareFixture) string { return newFirmwareFixture(t).sign(t, "1.1.0", img) },
+	}
+
+	for name, signature := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFirmwareFixture(t)
+			f.store.EXPECT().GetLatestFirmwareRelease(gomock.Any()).Return(db.FirmwareRelease{Version: "1.0.0"}, nil)
+			f.store.EXPECT().CreateFirmwareRelease(gomock.Any(), gomock.Any()).Times(0)
+
+			_, err := f.svc.PublishRelease(context.Background(),
+				dto.PublishFirmwareForm{Version: "1.1.0", Build: "1", Signature: signature(f)}, bytes.NewReader(img))
+			require.ErrorIs(t, err, util.ErrInvalidFirmwareSignature)
+			require.Zero(t, f.notifier.calls)
+
+			entries, _ := os.ReadDir(f.dir)
+			require.Empty(t, entries, "a rejected image must not stay on disk")
+		})
+	}
 }
 
 func TestPublishReleaseRejectsInvalidUploads(t *testing.T) {
@@ -161,7 +201,7 @@ func TestPublishReleaseRejectsInvalidUploads(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFirmwareFixture(t)
-			if tc.wantErr != service.ErrInvalidFirmwareVersion {
+			if !errors.Is(tc.wantErr, service.ErrInvalidFirmwareVersion) {
 				if tc.latest == "" {
 					f.store.EXPECT().GetLatestFirmwareRelease(gomock.Any()).Return(db.FirmwareRelease{}, sql.ErrNoRows)
 				} else {
@@ -171,7 +211,7 @@ func TestPublishReleaseRejectsInvalidUploads(t *testing.T) {
 			f.store.EXPECT().CreateFirmwareRelease(gomock.Any(), gomock.Any()).Times(0)
 
 			_, err := f.svc.PublishRelease(context.Background(),
-				dto.PublishFirmwareForm{Version: tc.version, Build: "1"}, bytes.NewReader(tc.file))
+				dto.PublishFirmwareForm{Version: tc.version, Build: "1", Signature: f.sign(t, tc.version, tc.file)}, bytes.NewReader(tc.file))
 			require.ErrorIs(t, err, tc.wantErr)
 
 			entries, _ := os.ReadDir(f.dir)

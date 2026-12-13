@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,12 +37,36 @@ func TestE2E_AccountLifecycle(t *testing.T) {
 	require.Equal(t, u.Email, me["email"])
 	require.Equal(t, false, me["email_verified"])
 
-	t.Run("duplicate signup is rejected", func(t *testing.T) {
-		status, _ := anonymous(t).do(http.MethodPost, "/users", obj{
+	t.Run("signup does not reveal which emails exist", func(t *testing.T) {
+		attacker := "senha-do-atacante-123"
+		taken, takenBody := anonymous(t).do(http.MethodPost, "/users", obj{
 			"username": "e2edup" + randomHex(4), "full_name": "Dup",
-			"email": u.Email, "password": "whatever123",
+			"email": u.Email, "password": attacker,
 		})
-		require.GreaterOrEqual(t, status, 400)
+		fresh, freshBody := anonymous(t).do(http.MethodPost, "/users", obj{
+			"username": "e2enew" + randomHex(4), "full_name": "New",
+			"email": "e2e_fresh_" + randomHex(5) + "@example.com", "password": attacker,
+		})
+		require.Equal(t, http.StatusCreated, taken)
+		require.Equal(t, fresh, taken, "same status for an email in use and a new one")
+		require.Equal(t, string(freshBody), string(takenBody), "and the same body")
+
+		// The existing account is untouched: the attacker's password
+		// doesn't open it, the owner's still does.
+		status, _ := anonymous(t).do(http.MethodPost, "/users/login", obj{"email": u.Email, "password": attacker})
+		require.Equal(t, http.StatusUnauthorized, status)
+		u.login(t)
+	})
+
+	t.Run("new passwords must respect the policy", func(t *testing.T) {
+		for _, pw := range []string{"1234567", strings.Repeat("a", 73)} {
+			status, raw := anonymous(t).do(http.MethodPost, "/users", obj{
+				"username": "e2epw" + randomHex(4), "full_name": "Pw",
+				"email": "e2e_pw_" + randomHex(5) + "@example.com", "password": pw,
+			})
+			require.Equal(t, http.StatusBadRequest, status)
+			require.Contains(t, string(raw), "invalid_password")
+		}
 	})
 
 	t.Run("login does not reveal which emails exist", func(t *testing.T) {
@@ -75,22 +100,52 @@ func TestE2E_AccountLifecycle(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, status)
 
 		// The revocation check tolerates 1s of DB/API clock skew, so let the
-		// current token age past that before changing the password.
-		time.Sleep(1100 * time.Millisecond)
+		// current token age well past that before changing the password
+		// (the database runs in Docker, whose clock drifts by a few tenths
+		// of a second against the host).
+		time.Sleep(2500 * time.Millisecond)
 		newPw := "Nova-senha-" + randomHex(3)
+		// The same account logged in somewhere else (or a stolen session).
+		other := *u
+		other.login(t)
 		u.api.expect(http.MethodPut, "/users/password", obj{"current_password": u.Password, "new_password": newPw}, http.StatusNoContent, nil)
 		status, _ = anonymous(t).do(http.MethodPost, "/users/login", obj{"email": u.Email, "password": u.Password})
 		require.Equal(t, http.StatusUnauthorized, status, "old password must stop working")
 		status, _ = u.api.do(http.MethodGet, "/users/me", nil)
 		require.Equal(t, http.StatusUnauthorized, status, "tokens issued before the change are revoked")
+
+		// The session that made the change stays open: it refreshes and
+		// carries on. Every other session of the account is closed.
+		u.refresh(t)
+		u.api.expect(http.MethodGet, "/users/me", nil, http.StatusOK, nil)
+		status, _ = anonymous(t).do(http.MethodPost, "/tokens/refresh", obj{"refresh_token": other.Refresh})
+		require.Equal(t, http.StatusUnauthorized, status, "a session open elsewhere must not survive a password change")
 		u.Password = newPw
 		u.login(t)
 	})
 
-	t.Run("refresh token works until logout", func(t *testing.T) {
-		anonymous(t).expect(http.MethodPost, "/tokens/refresh", obj{"refresh_token": u.Refresh}, http.StatusOK, nil)
+	t.Run("refresh token is single use and replaces the pair", func(t *testing.T) {
+		spent, oldAccess := u.Refresh, u.api
+		u.refresh(t)
+		u.api.expect(http.MethodGet, "/users/me", nil, http.StatusOK, nil)
+
+		status, _ := anonymous(t).do(http.MethodPost, "/tokens/refresh", obj{"refresh_token": spent})
+		require.Equal(t, http.StatusUnauthorized, status, "a spent refresh token never works again")
+		status, _ = oldAccess.do(http.MethodGet, "/users/me", nil)
+		require.Equal(t, http.StatusUnauthorized, status, "the access token of the replaced session dies with it")
+	})
+
+	t.Run("a refresh token is not a bearer", func(t *testing.T) {
+		asBearer := apiClient{t: t, token: u.Refresh, ip: u.ip}
+		status, _ := asBearer.do(http.MethodGet, "/users/me", nil)
+		require.Equal(t, http.StatusUnauthorized, status)
+	})
+
+	t.Run("logout kills the access token and the refresh token at once", func(t *testing.T) {
 		u.api.expect(http.MethodPost, "/users/logout", obj{"session_id": u.SessionID}, http.StatusOK, nil)
-		status, _ := anonymous(t).do(http.MethodPost, "/tokens/refresh", obj{"refresh_token": u.Refresh})
+		status, _ := u.api.do(http.MethodGet, "/users/me", nil)
+		require.Equal(t, http.StatusUnauthorized, status, "the access token must stop working on logout, not when it expires")
+		status, _ = anonymous(t).do(http.MethodPost, "/tokens/refresh", obj{"refresh_token": u.Refresh})
 		require.Equal(t, http.StatusUnauthorized, status, "revoked session must not mint new tokens")
 		u.login(t)
 	})
@@ -138,11 +193,14 @@ func TestE2E_SensorTelemetrySoilHealthAndOwnership(t *testing.T) {
 		require.GreaterOrEqual(t, status, 400)
 	})
 
+	// Sensors have no BLE link to the app: their first registration sets the
+	// broker password (trust on first use).
 	sensorUID := randomDeviceUID()
-	sensor := newFakeFirmware(t, sensorUID)
+	sensorPassword := newDevicePassword()
 	anonymous(t).expect(http.MethodPost, "/devices/register", obj{
-		"device_uid": sensorUID, "name": "Horta E2E", "status": "ATIVO",
+		"device_uid": sensorUID, "name": "Horta E2E", "status": "ATIVO", "mqtt_password": sensorPassword,
 	}, http.StatusOK, nil)
+	sensor := newFakeFirmware(t, sensorUID, sensorPassword)
 	dbDevice, err := store.GetDeviceByUID(ctx, sensorUID)
 	require.NoError(t, err)
 
@@ -225,7 +283,24 @@ func TestE2E_SensorTelemetrySoilHealthAndOwnership(t *testing.T) {
 	})
 }
 
+// signFirmware is the release engineer's step, done offline with the private
+// key (cmd/firmware-sign). The API never holds that key.
+func signFirmware(t *testing.T, version string, image []byte) string {
+	t.Helper()
+	key, err := util.LoadFirmwareSigningKey(filepath.Join("..", "keys", "firmware_signing_dev.pem"))
+	require.NoError(t, err)
+	sum := sha256.Sum256(image)
+	signature, err := util.SignFirmwareManifest(key, version, hex.EncodeToString(sum[:]), int64(len(image)))
+	require.NoError(t, err)
+	return signature
+}
+
 func publishFirmware(t *testing.T, admin *testUser, version string, image []byte) (int, []byte) {
+	t.Helper()
+	return publishFirmwareSigned(t, admin, version, image, signFirmware(t, version, image))
+}
+
+func publishFirmwareSigned(t *testing.T, admin *testUser, version string, image []byte, signature string) (int, []byte) {
 	t.Helper()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
@@ -236,6 +311,9 @@ func publishFirmware(t *testing.T, admin *testUser, version string, image []byte
 	require.NoError(t, w.WriteField("version", version))
 	require.NoError(t, w.WriteField("build", "1"))
 	require.NoError(t, w.WriteField("release_notes", "E2E release"))
+	if signature != "" {
+		require.NoError(t, w.WriteField("signature", signature))
+	}
 	require.NoError(t, w.Close())
 
 	req, err := http.NewRequest(http.MethodPost, apiBase+"/admin/firmware", &body)

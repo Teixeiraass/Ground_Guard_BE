@@ -85,4 +85,7 @@ type PublishFirmwareForm struct {
 	Version      string `form:"version" binding:"required,max=50"`
 	Build        string `form:"build" binding:"required,max=50"`
 	ReleaseNotes string `form:"release_notes" binding:"max=5000"`
+	// Signature is produced offline by cmd/firmware-sign over the version,
+	// the image hash and its size (base64 DER ECDSA P-256).
+	Signature string `form:"signature" binding:"required,max=200"`
 }

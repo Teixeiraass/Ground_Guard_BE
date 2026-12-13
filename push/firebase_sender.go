@@ -23,7 +23,7 @@ func NewFirebaseSender(config util.Config) (Sender, error) {
 	}
 
 	ctx := context.Background()
-	app, err := firebase.NewApp(ctx, nil, option.WithCredentialsFile(config.FirebaseCredentialsFile))
+	app, err := firebase.NewApp(ctx, nil, option.WithAuthCredentialsFile(option.ServiceAccount, config.FirebaseCredentialsFile))
 	if err != nil {
 		return nil, fmt.Errorf("cannot initialize firebase app: %w", err)
 	}
@@ -42,7 +42,9 @@ func (s *firebaseSender) SendToUser(ctx context.Context, tokens []string, title,
 	}
 
 	response, err := s.client.SendEachForMulticast(ctx, &messaging.MulticastMessage{
-		Tokens: tokens,
+		// The mobile SDK hands the app registration tokens; moving to
+		// installation IDs is a client change, tracked separately.
+		Tokens: tokens, //nolint:staticcheck // see above
 		Notification: &messaging.Notification{
 			Title: title,
 			Body:  body,
@@ -57,7 +59,7 @@ func (s *firebaseSender) SendToUser(ctx context.Context, tokens []string, title,
 		if resp.Success {
 			continue
 		}
-		if messaging.IsRegistrationTokenNotRegistered(resp.Error) {
+		if messaging.IsUnregistered(resp.Error) {
 			invalidTokens = append(invalidTokens, tokens[i])
 		}
 	}

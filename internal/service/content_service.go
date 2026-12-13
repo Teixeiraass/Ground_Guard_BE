@@ -110,7 +110,7 @@ func (s *contentService) ListLegalDocument(ctx context.Context, limit, offset in
 func (s *contentService) GetTermsAcceptanceStatus(ctx context.Context, userID int64) (bool, *db.LegalDocument, error) {
 	document, err := s.store.GetLatestActiveLegalDocumentByType(ctx, legalDocumentTypeTerms)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil, nil
 		}
 		return false, nil, err
@@ -121,7 +121,7 @@ func (s *contentService) GetTermsAcceptanceStatus(ctx context.Context, userID in
 		LegalDocumentID: document.ID,
 	})
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return true, &document, nil
 		}
 		return false, nil, err

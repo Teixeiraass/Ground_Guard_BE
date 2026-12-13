@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -38,7 +39,7 @@ func (server *Server) GetLegalDocument(ctx *gin.Context) {
 
 	legalDocument, err := server.ContentService.GetLegalDocument(ctx, legalDocumentUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -142,7 +143,7 @@ func (server *Server) AcceptLegalDocument(ctx *gin.Context) {
 
 	err = server.ContentService.AcceptLegalDocument(ctx, payload.UserID, documentUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}

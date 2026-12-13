@@ -25,8 +25,29 @@ migratedown1:
 sqlc: 
 	sqlc generate
 
-test:
-	go test -v -cover ./...
+# Tests never touch the development database: they run against their own,
+# created on demand and migrated to the latest version. TEST_DB can be
+# overridden (CI points it at its service container).
+TEST_DB ?= postgresql://root:secret@localhost:5433/ground_guard_test?sslmode=disable
+
+test-db:
+	@docker exec postgres16 psql -U root -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'ground_guard_test'" | grep -q 1 \
+		|| docker exec postgres16 psql -U root -d postgres -c "CREATE DATABASE ground_guard_test OWNER root"
+	migrate -path db/migration -database "$(TEST_DB)" up
+
+test: test-db
+	DB_SOURCE="$(TEST_DB)" go test -count=1 -cover ./...
+
+# Same suite without creating the database (CI provides it).
+test-ci:
+	migrate -path db/migration -database "$(TEST_DB)" up
+	DB_SOURCE="$(TEST_DB)" go test -count=1 -race -cover ./...
+
+lint:
+	gofmt -l . | grep -v '^docs/' | (! grep .)
+	go vet ./...
+	go vet -tags e2e ./e2e/...
+	golangci-lint run
 
 # ---- test pyramid -----------------------------------------------------------
 UNIT_PKGS = ./internal/... ./util/... ./mqtt/... ./token/... ./push/... ./websocket/...
@@ -37,9 +58,9 @@ E2E_DB = postgresql://root:secret@localhost:5433/ground_guard_e2e?sslmode=disabl
 test-unit:
 	go test -count=1 $(UNIT_PKGS)
 
-# Real Postgres (dev database from app.env).
-test-integration:
-	go test -count=1 ./db/...
+# Real Postgres, on the dedicated test database.
+test-integration: test-db
+	DB_SOURCE="$(TEST_DB)" go test -count=1 ./db/...
 
 # Fresh database, every migration applied, real API + Postgres + MQTT broker.
 e2e-db:
@@ -55,15 +76,15 @@ coverage:
 	go tool cover -func=coverage/unit.out | tail -1
 	go tool cover -html=coverage/unit.out -o coverage/index.html
 
-# (Re)create the API account on the broker. Usage:
-#   make mqtt-api-user MQTT_PASSWORD=<same value as MQTT_PASSWORD in app.env/.env>
-# On a Linux server the files must be readable by the container's mosquitto user.
-mqtt-api-user:
-	@test -n "$(MQTT_PASSWORD)" || (echo "MQTT_PASSWORD is required" && exit 1)
-	docker run --rm -e PW="$(MQTT_PASSWORD)" eclipse-mosquitto:2 sh -c 'mosquitto_passwd -b -c /tmp/passwd ground-guard-api "$$PW" >/dev/null 2>&1 && cat /tmp/passwd' > mqtt/passwd
-	chmod 600 mqtt/passwd mqtt/acl.conf
-	-chown 1883:1883 mqtt/passwd mqtt/acl.conf 2>/dev/null
-	docker compose restart mosquitto
+# Broker bootstrap: dev CA + TLS certificate, then the dynamic-security
+# database with the API user (password = MQTT_PASSWORD from app.env/.env).
+mqtt-certs:
+	scripts/mqtt-dev-certs.sh
+
+mqtt-init: mqtt-certs
+	scripts/mqtt-init.sh
+	MQTT_PASSWORD="$${MQTT_PASSWORD:-$$(grep -E '^MQTT_PASSWORD=' app.env | cut -d= -f2-)}" \
+		docker compose up -d --force-recreate --no-deps mosquitto
 
 # Mutation testing: how many deliberately injected bugs the tests catch.
 mutation:
@@ -87,4 +108,9 @@ db_schema:
 swag:
 	swag init -g cmd/server/main.go
 
-.PHONY: postgres createdb dropdb migrateup migrateup1 migratedown migratedown1 sqlc test server mock db_docs db_schema swag mosquitto test-unit test-integration e2e-db e2e coverage mutation mqtt-api-user
+# Signs a release OFFLINE. The private key never goes to the API server.
+#   make firmware-sign KEY=keys/firmware_signing_dev.pem VERSION=1.1.0 FILE=firmware.bin
+firmware-sign:
+	go run ./cmd/firmware-sign -key $(KEY) -version $(VERSION) -file $(FILE)
+
+.PHONY: firmware-sign test-db test-ci lint postgres createdb dropdb migrateup migrateup1 migratedown migratedown1 sqlc test server mock db_docs db_schema swag mosquitto test-unit test-integration e2e-db e2e coverage mutation mqtt-certs mqtt-init

@@ -35,9 +35,13 @@ func TestListIrrigationHistoryAPI(t *testing.T) {
 	newestAction := randomIrrigationHistoryAction(user.ID)
 	newestAction.ID = oldestAction.ID + 1
 	newestAction.Uuid = util.RandomUuid()
-	oldestAction.StartedAt = date.Add(-3 * time.Hour)
+	// Anchored to the start of the day, not to "a few hours ago": the
+	// endpoint filters by today's date, and "now minus 3h" is yesterday
+	// whenever the suite runs before 3 a.m.
+	dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
+	oldestAction.StartedAt = dayStart
 	oldestAction.CreatedAt = oldestAction.StartedAt
-	newestAction.StartedAt = date.Add(-2 * time.Hour)
+	newestAction.StartedAt = dayStart.Add(time.Second)
 	newestAction.CreatedAt = newestAction.StartedAt
 	oldestAction.FinishedAt = sql.NullTime{Time: oldestAction.StartedAt.Add(30 * time.Minute), Valid: true}
 	newestAction.FinishedAt = sql.NullTime{Time: newestAction.StartedAt.Add(30 * time.Minute), Valid: true}
@@ -83,6 +87,7 @@ func TestListIrrigationHistoryAPI(t *testing.T) {
 
 			store := mockdb.NewMockStore(ctrl)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 
@@ -171,6 +176,7 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 
 			store := mockdb.NewMockStore(ctrl)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 
@@ -228,6 +234,7 @@ func TestGetWaterConsumptionAPI(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
 	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
@@ -274,7 +281,8 @@ func TestGetStatisticsAPI(t *testing.T) {
 
 	historyAction := randomIrrigationHistoryAction(user.ID)
 	historyAction.DeviceID = device.ID
-	historyAction.StartedAt = date.Add(-2 * time.Hour)
+	// Start of today, so it is "this week" at any hour the suite runs.
+	historyAction.StartedAt = time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
 	historyAction.CreatedAt = historyAction.StartedAt
 	historyAction.FinishedAt = sql.NullTime{Time: historyAction.StartedAt.Add(30 * time.Minute), Valid: true}
 	historyAction.WaterVolumeMl = sql.NullInt32{Int32: 500, Valid: true}
@@ -293,6 +301,7 @@ func TestGetStatisticsAPI(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil).Times(2)
 	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil).Times(2)
@@ -567,6 +576,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 
 			store := mockdb.NewMockStore(ctrl)
 			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 

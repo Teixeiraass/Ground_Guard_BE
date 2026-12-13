@@ -145,6 +145,13 @@ definitions:
     properties:
       device_uid:
         type: string
+      mqtt_password:
+        description: |-
+          MqttPassword is the broker secret the sensor generated on first boot.
+          The first one registered for a UID wins (trust on first use); it is
+          required on /devices/register, where it is the sensor's only proof of
+          identity.
+        type: string
       name:
         type: string
       status:
@@ -664,6 +671,11 @@ definitions:
     type: object
   dto.RegisterControllerDeviceRequest:
     properties:
+      claim_hash:
+        description: |-
+          ClaimHash is the lowercase hex SHA-256 of the controller's claim
+          token. Sent by the controller itself; the app never sends it.
+        type: string
       device_uid:
         type: string
       firmware_build:
@@ -702,6 +714,12 @@ definitions:
       acces_token_expires_at:
         type: string
       access_token:
+        type: string
+      refresh_token:
+        type: string
+      refresh_token_expires_at:
+        type: string
+      session_id:
         type: string
     type: object
   dto.RequestPasswordResetRequest:

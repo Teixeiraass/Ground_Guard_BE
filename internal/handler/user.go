@@ -3,12 +3,14 @@ package handler
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/middleware"
 	"github.com/Teixeiraass/ground_guard_be/internal/service"
+	"github.com/Teixeiraass/ground_guard_be/internal/session"
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/gin-gonic/gin"
@@ -33,17 +35,21 @@ func (server *Server) CreateUser(ctx *gin.Context) {
 		return
 	}
 
-	user, err := server.UserService.CreateUser(ctx, req)
-	if err != nil {
-		if err.Error() == "unique_violation" {
-			ctx.JSON(http.StatusForbidden, errorResponse(err))
+	_, err := server.UserService.CreateUser(ctx, req)
+	if err != nil && !errors.Is(err, service.ErrEmailAlreadyRegistered) {
+		if passwordPolicyError(ctx, err) {
 			return
 		}
 		serverError(ctx, err)
 		return
 	}
 
-	ctx.JSON(http.StatusCreated, dto.NewUserResponse(*user))
+	// One answer for a new account and for an email that already has one:
+	// the signup form must not work as a way to list who is registered.
+	// The owner of an existing account is told by email.
+	ctx.JSON(http.StatusCreated, gin.H{
+		"message": "Cadastro recebido. Entre com seu email e senha; se você já tinha conta com este email, use a senha que já existia ou redefina-a.",
+	})
 }
 
 // GetUser
@@ -62,7 +68,7 @@ func (server *Server) GetUser(ctx *gin.Context) {
 
 	user, err := server.UserService.GetUser(ctx, payload.UserUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -106,7 +112,7 @@ func (server *Server) LoginUser(ctx *gin.Context) {
 	if err != nil {
 		// Unknown email and wrong password answer the same, so the login
 		// can't be used to discover which emails have an account.
-		if err.Error() == "unauthorized" {
+		if errors.Is(err, service.ErrUnauthorized) {
 			server.loginAccountLimiter.Hit(accountKey)
 			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "invalid email or password"})
 			return
@@ -145,17 +151,12 @@ func (server *Server) RenewAccessToken(ctx *gin.Context) {
 		return
 	}
 
-	rsp, err := server.UserService.RenewAccessToken(ctx, req)
+	rsp, err := server.UserService.RenewAccessToken(ctx, req, ctx.Request.UserAgent(), ctx.ClientIP())
 	if err != nil {
-		if err == sql.ErrNoRows {
-			ctx.JSON(http.StatusNotFound, errorResponse(err))
-			return
-		}
-		if err.Error() == "unauthorized" || err.Error() == "blocked session" || err.Error() == "incorrect session user" || err.Error() == "mismatched session token" || err.Error() == "expired session" {
+		if errors.Is(err, session.ErrUnauthorized) {
 			ctx.JSON(http.StatusUnauthorized, errorResponse(err))
 			return
 		}
-
 		serverError(ctx, err)
 		return
 	}
@@ -187,7 +188,7 @@ func (server *Server) LogoutUser(ctx *gin.Context) {
 
 	err := server.UserService.LogoutUser(ctx, req.SessionID, payload.UserID)
 	if err != nil {
-		if err.Error() == "invalid session" {
+		if errors.Is(err, service.ErrInvalidSession) {
 			ctx.JSON(http.StatusUnauthorized, errorResponse(err))
 			return
 		}
@@ -251,10 +252,13 @@ func (server *Server) ChangePassword(ctx *gin.Context) {
 
 	payload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 
-	err := server.UserService.ChangePassword(ctx, payload.UserUUID, req.CurrentPassword, req.NewPassword)
+	err := server.UserService.ChangePassword(ctx, payload.UserUUID, payload.SessionID, req.CurrentPassword, req.NewPassword)
 	if err != nil {
 		if errors.Is(err, service.ErrCurrentPasswordIncorrect) {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "senha atual incorreta"})
+			return
+		}
+		if passwordPolicyError(ctx, err) {
 			return
 		}
 		serverError(ctx, err)
@@ -395,4 +399,17 @@ func (server *Server) UpdateProfileImage(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, dto.NewUserResponse(*user))
+}
+
+// passwordPolicyError answers a rejected new password the same way on every
+// route that sets one. It reports whether it wrote the response.
+func passwordPolicyError(ctx *gin.Context, err error) bool {
+	if !errors.Is(err, util.ErrPasswordTooShort) && !errors.Is(err, util.ErrPasswordTooLong) {
+		return false
+	}
+	ctx.JSON(http.StatusBadRequest, gin.H{
+		"error": fmt.Sprintf("a senha deve ter entre %d caracteres e %d bytes", util.MinPasswordLength, util.MaxPasswordBytes),
+		"code":  "invalid_password",
+	})
+	return true
 }

@@ -8,6 +8,7 @@ import (
 	context "context"
 	sql "database/sql"
 	reflect "reflect"
+	time "time"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	gomock "github.com/golang/mock/gomock"
@@ -81,6 +82,20 @@ func (mr *MockStoreMockRecorder) BlockAllSessionsForUser(arg0, arg1 interface{})
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BlockAllSessionsForUser", reflect.TypeOf((*MockStore)(nil).BlockAllSessionsForUser), arg0, arg1)
 }
 
+// BlockOtherSessionsForUser mocks base method.
+func (m *MockStore) BlockOtherSessionsForUser(arg0 context.Context, arg1 db.BlockOtherSessionsForUserParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BlockOtherSessionsForUser", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// BlockOtherSessionsForUser indicates an expected call of BlockOtherSessionsForUser.
+func (mr *MockStoreMockRecorder) BlockOtherSessionsForUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BlockOtherSessionsForUser", reflect.TypeOf((*MockStore)(nil).BlockOtherSessionsForUser), arg0, arg1)
+}
+
 // BlockSession mocks base method.
 func (m *MockStore) BlockSession(arg0 context.Context, arg1 uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -108,6 +123,20 @@ func (m *MockStore) ClaimControllerDeviceByUID(arg0 context.Context, arg1 db.Cla
 func (mr *MockStoreMockRecorder) ClaimControllerDeviceByUID(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimControllerDeviceByUID", reflect.TypeOf((*MockStore)(nil).ClaimControllerDeviceByUID), arg0, arg1)
+}
+
+// ClearControllerDeviceClaimHash mocks base method.
+func (m *MockStore) ClearControllerDeviceClaimHash(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearControllerDeviceClaimHash", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearControllerDeviceClaimHash indicates an expected call of ClearControllerDeviceClaimHash.
+func (mr *MockStoreMockRecorder) ClearControllerDeviceClaimHash(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearControllerDeviceClaimHash", reflect.TypeOf((*MockStore)(nil).ClearControllerDeviceClaimHash), arg0, arg1)
 }
 
 // ConsumePasswordResetToken mocks base method.
@@ -305,6 +334,21 @@ func (mr *MockStoreMockRecorder) CreateIrrigationSchedule(arg0, arg1 interface{}
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateIrrigationSchedule", reflect.TypeOf((*MockStore)(nil).CreateIrrigationSchedule), arg0, arg1)
 }
 
+// CreateMqttDeviceCredentialIfAbsent mocks base method.
+func (m *MockStore) CreateMqttDeviceCredentialIfAbsent(arg0 context.Context, arg1 db.CreateMqttDeviceCredentialIfAbsentParams) (db.MqttDeviceCredential, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateMqttDeviceCredentialIfAbsent", arg0, arg1)
+	ret0, _ := ret[0].(db.MqttDeviceCredential)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateMqttDeviceCredentialIfAbsent indicates an expected call of CreateMqttDeviceCredentialIfAbsent.
+func (mr *MockStoreMockRecorder) CreateMqttDeviceCredentialIfAbsent(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateMqttDeviceCredentialIfAbsent", reflect.TypeOf((*MockStore)(nil).CreateMqttDeviceCredentialIfAbsent), arg0, arg1)
+}
+
 // CreateNotification mocks base method.
 func (m *MockStore) CreateNotification(arg0 context.Context, arg1 db.CreateNotificationParams) (db.Notification, error) {
 	m.ctrl.T.Helper()
@@ -496,6 +540,48 @@ func (mr *MockStoreMockRecorder) DeleteIrrigationSchedule(arg0, arg1 interface{}
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationSchedule", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationSchedule), arg0, arg1)
 }
 
+// DeleteIrrigationSchedulesForController mocks base method.
+func (m *MockStore) DeleteIrrigationSchedulesForController(arg0 context.Context, arg1 sql.NullInt64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteIrrigationSchedulesForController", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteIrrigationSchedulesForController indicates an expected call of DeleteIrrigationSchedulesForController.
+func (mr *MockStoreMockRecorder) DeleteIrrigationSchedulesForController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationSchedulesForController", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationSchedulesForController), arg0, arg1)
+}
+
+// DeleteIrrigationSchedulesForDevice mocks base method.
+func (m *MockStore) DeleteIrrigationSchedulesForDevice(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteIrrigationSchedulesForDevice", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteIrrigationSchedulesForDevice indicates an expected call of DeleteIrrigationSchedulesForDevice.
+func (mr *MockStoreMockRecorder) DeleteIrrigationSchedulesForDevice(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationSchedulesForDevice", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationSchedulesForDevice), arg0, arg1)
+}
+
+// DeleteMqttDeviceCredential mocks base method.
+func (m *MockStore) DeleteMqttDeviceCredential(arg0 context.Context, arg1 string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteMqttDeviceCredential", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteMqttDeviceCredential indicates an expected call of DeleteMqttDeviceCredential.
+func (mr *MockStoreMockRecorder) DeleteMqttDeviceCredential(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMqttDeviceCredential", reflect.TypeOf((*MockStore)(nil).DeleteMqttDeviceCredential), arg0, arg1)
+}
+
 // DeletePushToken mocks base method.
 func (m *MockStore) DeletePushToken(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()
@@ -508,6 +594,35 @@ func (m *MockStore) DeletePushToken(arg0 context.Context, arg1 string) error {
 func (mr *MockStoreMockRecorder) DeletePushToken(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePushToken", reflect.TypeOf((*MockStore)(nil).DeletePushToken), arg0, arg1)
+}
+
+// DeletePushTokenForUser mocks base method.
+func (m *MockStore) DeletePushTokenForUser(arg0 context.Context, arg1 db.DeletePushTokenForUserParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeletePushTokenForUser", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeletePushTokenForUser indicates an expected call of DeletePushTokenForUser.
+func (mr *MockStoreMockRecorder) DeletePushTokenForUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePushTokenForUser", reflect.TypeOf((*MockStore)(nil).DeletePushTokenForUser), arg0, arg1)
+}
+
+// DetachDevicesFromController mocks base method.
+func (m *MockStore) DetachDevicesFromController(arg0 context.Context, arg1 sql.NullInt64) ([]db.DetachDevicesFromControllerRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DetachDevicesFromController", arg0, arg1)
+	ret0, _ := ret[0].([]db.DetachDevicesFromControllerRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DetachDevicesFromController indicates an expected call of DetachDevicesFromController.
+func (mr *MockStoreMockRecorder) DetachDevicesFromController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DetachDevicesFromController", reflect.TypeOf((*MockStore)(nil).DetachDevicesFromController), arg0, arg1)
 }
 
 // ExistsActiveIrrigationAction mocks base method.
@@ -944,6 +1059,21 @@ func (mr *MockStoreMockRecorder) GetLatestFirmwareRelease(arg0 interface{}) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestFirmwareRelease", reflect.TypeOf((*MockStore)(nil).GetLatestFirmwareRelease), arg0)
 }
 
+// GetLatestPasswordResetRequest mocks base method.
+func (m *MockStore) GetLatestPasswordResetRequest(arg0 context.Context, arg1 int64) (time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetLatestPasswordResetRequest", arg0, arg1)
+	ret0, _ := ret[0].(time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetLatestPasswordResetRequest indicates an expected call of GetLatestPasswordResetRequest.
+func (mr *MockStoreMockRecorder) GetLatestPasswordResetRequest(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLatestPasswordResetRequest", reflect.TypeOf((*MockStore)(nil).GetLatestPasswordResetRequest), arg0, arg1)
+}
+
 // GetLegalDocument mocks base method.
 func (m *MockStore) GetLegalDocument(arg0 context.Context, arg1 uuid.UUID) (db.LegalDocument, error) {
 	m.ctrl.T.Helper()
@@ -957,6 +1087,21 @@ func (m *MockStore) GetLegalDocument(arg0 context.Context, arg1 uuid.UUID) (db.L
 func (mr *MockStoreMockRecorder) GetLegalDocument(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLegalDocument", reflect.TypeOf((*MockStore)(nil).GetLegalDocument), arg0, arg1)
+}
+
+// GetMqttDeviceCredential mocks base method.
+func (m *MockStore) GetMqttDeviceCredential(arg0 context.Context, arg1 string) (db.MqttDeviceCredential, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMqttDeviceCredential", arg0, arg1)
+	ret0, _ := ret[0].(db.MqttDeviceCredential)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMqttDeviceCredential indicates an expected call of GetMqttDeviceCredential.
+func (mr *MockStoreMockRecorder) GetMqttDeviceCredential(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMqttDeviceCredential", reflect.TypeOf((*MockStore)(nil).GetMqttDeviceCredential), arg0, arg1)
 }
 
 // GetOAuthIdentityByProviderAndSubject mocks base method.
@@ -1719,6 +1864,21 @@ func (mr *MockStoreMockRecorder) MarkUserEmailVerified(arg0, arg1 interface{}) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkUserEmailVerified", reflect.TypeOf((*MockStore)(nil).MarkUserEmailVerified), arg0, arg1)
 }
 
+// RotateSession mocks base method.
+func (m *MockStore) RotateSession(arg0 context.Context, arg1 uuid.UUID) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RotateSession", arg0, arg1)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RotateSession indicates an expected call of RotateSession.
+func (mr *MockStoreMockRecorder) RotateSession(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RotateSession", reflect.TypeOf((*MockStore)(nil).RotateSession), arg0, arg1)
+}
+
 // SetControllerAutoUpdate mocks base method.
 func (m *MockStore) SetControllerAutoUpdate(arg0 context.Context, arg1 db.SetControllerAutoUpdateParams) (db.ControllerDevice, error) {
 	m.ctrl.T.Helper()
@@ -1732,6 +1892,21 @@ func (m *MockStore) SetControllerAutoUpdate(arg0 context.Context, arg1 db.SetCon
 func (mr *MockStoreMockRecorder) SetControllerAutoUpdate(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetControllerAutoUpdate", reflect.TypeOf((*MockStore)(nil).SetControllerAutoUpdate), arg0, arg1)
+}
+
+// SetControllerDeviceClaimHashIfAbsent mocks base method.
+func (m *MockStore) SetControllerDeviceClaimHashIfAbsent(arg0 context.Context, arg1 db.SetControllerDeviceClaimHashIfAbsentParams) (db.ControllerDevice, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetControllerDeviceClaimHashIfAbsent", arg0, arg1)
+	ret0, _ := ret[0].(db.ControllerDevice)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetControllerDeviceClaimHashIfAbsent indicates an expected call of SetControllerDeviceClaimHashIfAbsent.
+func (mr *MockStoreMockRecorder) SetControllerDeviceClaimHashIfAbsent(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetControllerDeviceClaimHashIfAbsent", reflect.TypeOf((*MockStore)(nil).SetControllerDeviceClaimHashIfAbsent), arg0, arg1)
 }
 
 // SetEmailVerificationToken mocks base method.
@@ -2209,6 +2384,21 @@ func (m *MockStore) UpdateUserProfileImage(arg0 context.Context, arg1 db.UpdateU
 func (mr *MockStoreMockRecorder) UpdateUserProfileImage(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserProfileImage", reflect.TypeOf((*MockStore)(nil).UpdateUserProfileImage), arg0, arg1)
+}
+
+// UpsertMqttDeviceCredential mocks base method.
+func (m *MockStore) UpsertMqttDeviceCredential(arg0 context.Context, arg1 db.UpsertMqttDeviceCredentialParams) (db.MqttDeviceCredential, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertMqttDeviceCredential", arg0, arg1)
+	ret0, _ := ret[0].(db.MqttDeviceCredential)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpsertMqttDeviceCredential indicates an expected call of UpsertMqttDeviceCredential.
+func (mr *MockStoreMockRecorder) UpsertMqttDeviceCredential(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertMqttDeviceCredential", reflect.TypeOf((*MockStore)(nil).UpsertMqttDeviceCredential), arg0, arg1)
 }
 
 // UpsertNotificationPreference mocks base method.

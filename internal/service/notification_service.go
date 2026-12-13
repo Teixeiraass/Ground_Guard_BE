@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"log"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
@@ -40,7 +39,7 @@ type NotificationService interface {
 	GetPreferences(ctx context.Context, userID int64) ([]dto.NotificationPreferenceResponse, error)
 	UpdatePreference(ctx context.Context, userID int64, notifType string, enabled bool) error
 	RegisterPushToken(ctx context.Context, userID int64, token, platform string) error
-	DeletePushToken(ctx context.Context, token string) error
+	DeletePushToken(ctx context.Context, userID int64, token string) error
 }
 
 type notificationService struct {
@@ -178,7 +177,7 @@ func (s *notificationService) GetPreferences(ctx context.Context, userID int64) 
 
 func (s *notificationService) UpdatePreference(ctx context.Context, userID int64, notifType string, enabled bool) error {
 	if !isKnownPreferenceType(notifType) {
-		return errors.New("unknown notification type")
+		return ErrUnknownNotificationType
 	}
 	_, err := s.store.UpsertNotificationPreference(ctx, db.UpsertNotificationPreferenceParams{
 		UserID:  userID,
@@ -206,6 +205,6 @@ func (s *notificationService) RegisterPushToken(ctx context.Context, userID int6
 	return err
 }
 
-func (s *notificationService) DeletePushToken(ctx context.Context, token string) error {
-	return s.store.DeletePushToken(ctx, token)
+func (s *notificationService) DeletePushToken(ctx context.Context, userID int64, token string) error {
+	return s.store.DeletePushTokenForUser(ctx, db.DeletePushTokenForUserParams{Token: token, UserID: userID})
 }

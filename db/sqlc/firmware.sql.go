@@ -82,7 +82,7 @@ SET
     ota_updated_at = now()
 WHERE ota_status IN ('PENDING', 'DOWNLOADING')
   AND ota_requested_at < $1
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 func (q *Queries) FailStaleControllerOta(ctx context.Context, olderThan sql.NullTime) ([]ControllerDevice, error) {
@@ -115,6 +115,7 @@ func (q *Queries) FailStaleControllerOta(ctx context.Context, olderThan sql.Null
 			&i.OtaRequestedAt,
 			&i.OtaUpdatedAt,
 			&i.UpdateNotifiedVersion,
+			&i.ClaimHash,
 		); err != nil {
 			return nil, err
 		}
@@ -180,7 +181,7 @@ func (q *Queries) GetLatestFirmwareRelease(ctx context.Context) (FirmwareRelease
 }
 
 const listAutoUpdateCandidates = `-- name: ListAutoUpdateCandidates :many
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE auto_update = true
   AND user_id IS NOT NULL
   AND is_online = true
@@ -217,6 +218,7 @@ func (q *Queries) ListAutoUpdateCandidates(ctx context.Context) ([]ControllerDev
 			&i.OtaRequestedAt,
 			&i.OtaUpdatedAt,
 			&i.UpdateNotifiedVersion,
+			&i.ClaimHash,
 		); err != nil {
 			return nil, err
 		}
@@ -279,7 +281,7 @@ func (q *Queries) ListFirmwareReleases(ctx context.Context, arg ListFirmwareRele
 }
 
 const listOwnedControllersNotNotified = `-- name: ListOwnedControllersNotNotified :many
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE user_id IS NOT NULL
   AND update_notified_version IS DISTINCT FROM $1::varchar
 `
@@ -314,6 +316,7 @@ func (q *Queries) ListOwnedControllersNotNotified(ctx context.Context, version s
 			&i.OtaRequestedAt,
 			&i.OtaUpdatedAt,
 			&i.UpdateNotifiedVersion,
+			&i.ClaimHash,
 		); err != nil {
 			return nil, err
 		}
@@ -348,7 +351,7 @@ const setControllerAutoUpdate = `-- name: SetControllerAutoUpdate :one
 UPDATE controller_devices
 SET auto_update = $1
 WHERE id = $2
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type SetControllerAutoUpdateParams struct {
@@ -380,6 +383,7 @@ func (q *Queries) SetControllerAutoUpdate(ctx context.Context, arg SetController
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -393,7 +397,7 @@ SET
     ota_requested_at = now(),
     ota_updated_at = now()
 WHERE id = $2
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type StartControllerOtaParams struct {
@@ -425,6 +429,7 @@ func (q *Queries) StartControllerOta(ctx context.Context, arg StartControllerOta
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -436,7 +441,7 @@ SET
     firmware_build = $2,
     last_seen = now()
 WHERE id = $3
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateControllerDeviceFirmwareParams struct {
@@ -469,6 +474,7 @@ func (q *Queries) UpdateControllerDeviceFirmware(ctx context.Context, arg Update
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -480,7 +486,7 @@ SET
     ota_error = $2,
     ota_updated_at = now()
 WHERE id = $3
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateControllerOtaStatusParams struct {
@@ -513,6 +519,7 @@ func (q *Queries) UpdateControllerOtaStatus(ctx context.Context, arg UpdateContr
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }

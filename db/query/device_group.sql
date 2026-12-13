@@ -30,7 +30,11 @@ WHERE uuid = $1 AND user_id = $2
 RETURNING uuid;
 
 -- name: ListDevicesByGroupID :many
-SELECT *
-FROM devices
-WHERE group_id = $1
-ORDER BY name;
+-- Only devices the group's owner still owns: a sensor that moved to another
+-- account must not keep showing its readings (or taking commands) here.
+SELECT d.*
+FROM devices d
+JOIN device_groups g ON g.id = d.group_id
+JOIN controller_devices c ON c.id = d.controller_device_id
+WHERE d.group_id = $1 AND c.user_id = g.user_id
+ORDER BY d.name;

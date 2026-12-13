@@ -54,7 +54,7 @@ func SaveUserImage(imageData []byte, _ string) (string, error) {
 		return "", err
 	}
 	filePath := filepath.Join(dir, "profile_"+hex.EncodeToString(name)+".jpg")
-	if err := os.WriteFile(filePath, out.Bytes(), 0o640); err != nil {
+	if err := os.WriteFile(filePath, out.Bytes(), 0o600); err != nil {
 		return "", err
 	}
 	return filePath, nil

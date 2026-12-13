@@ -62,6 +62,9 @@ func (server *Server) ConfirmPasswordReset(ctx *gin.Context) {
 
 	err := server.UserService.ConfirmPasswordReset(ctx, req.Token, req.NewPassword, req.TurnstileToken, ctx.ClientIP())
 	if err != nil {
+		if passwordPolicyError(ctx, err) {
+			return
+		}
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": "não foi possível redefinir a senha, o link pode ter expirado"})
 		return
 	}

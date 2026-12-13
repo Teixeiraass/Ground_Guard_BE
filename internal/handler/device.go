@@ -37,7 +37,15 @@ func (server *Server) CreateDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.CreateDevice(ctx, req)
 	if err != nil {
-		if err.Error() == "unique_violation" {
+		if errors.Is(err, service.ErrInvalidDeviceUID) {
+			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrDeviceUIDConflict) {
+			ctx.JSON(http.StatusConflict, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrAlreadyExists) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
@@ -70,19 +78,29 @@ func (server *Server) RegisterDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.RegisterDevice(ctx, req)
 	if err != nil {
-		if err.Error() == "unique_violation" {
-			ctx.JSON(http.StatusForbidden, errorResponse(err))
-			return
-		}
-		if err == sql.ErrNoRows {
-			serverError(ctx, err)
-			return
-		}
-		serverError(ctx, err)
+		deviceRegistrationError(ctx, err)
 		return
 	}
 
-	ctx.JSON(http.StatusOK, dto.NewDeviceResponse(*device))
+	// The caller is the sensor, not a user: it gets a confirmation and
+	// nothing else. Readings, location and ownership stay behind the
+	// authenticated routes.
+	ctx.JSON(http.StatusOK, gin.H{"device_uid": device.DeviceUid, "registered": true})
+}
+
+func deviceRegistrationError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidDeviceUID), errors.Is(err, service.ErrInvalidMqttPassword):
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+	case errors.Is(err, service.ErrMqttCredentialConflict), errors.Is(err, service.ErrDeviceUIDConflict):
+		ctx.JSON(http.StatusConflict, errorResponse(err))
+	case errors.Is(err, service.ErrMqttUnavailable):
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "broker MQTT indisponível, tente novamente"})
+	case errors.Is(err, service.ErrAlreadyExists):
+		ctx.JSON(http.StatusConflict, errorResponse(err))
+	default:
+		serverError(ctx, err)
+	}
 }
 
 // GetDevice
@@ -116,11 +134,11 @@ func (server *Server) GetDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.GetDevice(ctx, deviceUUID, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusUnauthorized, errorResponse(err))
 			return
 		}
@@ -211,7 +229,7 @@ func (server *Server) GetDeviceByUID(ctx *gin.Context) {
 		}
 	}
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -249,7 +267,7 @@ func (server *Server) LinkDeviceToUserByQrToken(ctx *gin.Context) {
 
 	device, err := server.DeviceService.LinkDeviceToControllerDeviceByQrToken(ctx, qrToken, controllerDeviceUUID, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -287,7 +305,7 @@ func (server *Server) UnlinkDeviceFromUser(ctx *gin.Context) {
 
 	device, err := server.DeviceService.UnlinkDeviceFromControllerDevice(ctx, deviceUUID, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -458,9 +476,9 @@ func (server *Server) AssignDeviceToGroup(ctx *gin.Context) {
 	device, err := server.DeviceService.AssignDeviceToGroup(ctx, authPayload.UserID, deviceUUID, groupUUID)
 	if err != nil {
 		switch {
-		case err == sql.ErrNoRows:
+		case errors.Is(err, sql.ErrNoRows):
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
-		case err.Error() == "device doesn't belong to authenticated user":
+		case errors.Is(err, service.ErrDeviceNotOwned):
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 		default:
 			serverError(ctx, err)

@@ -3,10 +3,14 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"github.com/gin-gonic/gin"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +29,7 @@ func TestCreateControllerDeviceAPIRequiresAdmin(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	store.EXPECT().CreateControllerDevice(gomock.Any(), gomock.Any()).Times(0)
 	user, _ := randomUser(t)
 
@@ -47,6 +52,7 @@ func TestCreateControllerDeviceAPI(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE", IsAdmin: true}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	user, _ := randomUser(t)
 	requestBody := dto.CreateControllerDeviceRequest{
 		DeviceUid:       "CONTROLLER-001",
@@ -91,12 +97,14 @@ func TestRegisterControllerDeviceAPI(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	created := db.ControllerDevice{
 		Uuid:                util.RandomUuid(),
 		ControllerDeviceUid: "AABBCCDDEEFF",
 		Name:                "ground_guard_AABBCCDDEEFF",
 		FirmwareVersion:     "1.0.0",
 	}
+	store.EXPECT().GetDeviceByUID(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Device{}, sql.ErrNoRows)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), "AABBCCDDEEFF").Return(db.ControllerDevice{}, sql.ErrNoRows)
 	store.EXPECT().CreateControllerDevice(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, arg db.CreateControllerDeviceParams) (db.ControllerDevice, error) {
@@ -131,6 +139,7 @@ func TestRegisterControllerDeviceKeepsUnchangedExistingDevice(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	existing := db.ControllerDevice{
 		Uuid:                util.RandomUuid(),
 		ControllerDeviceUid: "AABBCCDDEEFF",
@@ -138,6 +147,7 @@ func TestRegisterControllerDeviceKeepsUnchangedExistingDevice(t *testing.T) {
 		FirmwareVersion:     "1.0.0",
 		FirmwareBuild:       sql.NullString{String: "2", Valid: true},
 	}
+	store.EXPECT().GetDeviceByUID(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Device{}, sql.ErrNoRows)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), existing.ControllerDeviceUid).Return(existing, nil)
 	store.EXPECT().UpdateControllerDeviceFirmware(gomock.Any(), gomock.Any()).Times(0)
 
@@ -163,6 +173,7 @@ func TestRegisterControllerDeviceUpdatesFirmwareVersion(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	existing := db.ControllerDevice{
 		ID:                  7,
 		Uuid:                util.RandomUuid(),
@@ -170,6 +181,7 @@ func TestRegisterControllerDeviceUpdatesFirmwareVersion(t *testing.T) {
 		Name:                "existing",
 		FirmwareVersion:     "0.9.0",
 	}
+	store.EXPECT().GetDeviceByUID(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Device{}, sql.ErrNoRows)
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), existing.ControllerDeviceUid).Return(existing, nil)
 	store.EXPECT().
 		UpdateControllerDeviceFirmware(gomock.Any(), db.UpdateControllerDeviceFirmwareParams{
@@ -201,47 +213,67 @@ func TestRegisterControllerDeviceUpdatesFirmwareVersion(t *testing.T) {
 	require.Equal(t, existing.Name, response.Name)
 }
 
+const (
+	testClaimToken   = "kT9xLm2Qw7Zr4Yb8Nc3Vd6Hs1Jf5Gp0A"
+	testMqttPassword = "f3b1c9d27a5e48c0b6d1e2f3a4b5c6d7"
+)
+
+func testClaimHash() sql.NullString {
+	sum := sha256.Sum256([]byte(testClaimToken))
+	return sql.NullString{String: hex.EncodeToString(sum[:]), Valid: true}
+}
+
 func TestClaimControllerDeviceByUIDAPI(t *testing.T) {
+	validBody := gin.H{"mqtt_password": testMqttPassword, "claim_token": testClaimToken}
+	controller := func(owner sql.NullInt64, withProof bool) db.ControllerDevice {
+		c := db.ControllerDevice{ID: 1, Uuid: util.RandomUuid(), ControllerDeviceUid: "AABBCCDDEEFF", UserID: owner}
+		if withProof {
+			c.ClaimHash = testClaimHash()
+		}
+		return c
+	}
+
 	tests := []struct {
 		name           string
-		userID         int64
-		claimed        db.ControllerDevice
-		queryError     error
+		body           gin.H
 		existing       db.ControllerDevice
-		existingError  error
+		claims         bool
 		expectedStatus int
+		expectedCode   string
 	}{
 		{
-			name:   "claims unowned device",
-			userID: 10,
-			claimed: db.ControllerDevice{
-				ID:                  1,
-				Uuid:                util.RandomUuid(),
-				ControllerDeviceUid: "AABBCCDDEEFF",
-				UserID:              nullInt64(10),
-			},
+			name:           "claims unowned device with valid proof",
+			body:           validBody,
+			existing:       controller(sql.NullInt64{}, true),
+			claims:         true,
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name:   "is idempotent for owner",
-			userID: 10,
-			claimed: db.ControllerDevice{
-				ID:                  1,
-				Uuid:                util.RandomUuid(),
-				ControllerDeviceUid: "AABBCCDDEEFF",
-				UserID:              nullInt64(10),
-			},
+			name:           "is idempotent for owner",
+			body:           validBody,
+			existing:       controller(nullInt64(10), true),
+			claims:         true,
 			expectedStatus: http.StatusOK,
 		},
 		{
-			name:       "rejects another owner",
-			userID:     10,
-			queryError: sql.ErrNoRows,
-			existing: db.ControllerDevice{
-				ControllerDeviceUid: "AABBCCDDEEFF",
-				UserID:              nullInt64(20),
-			},
+			name:           "rejects another owner",
+			body:           validBody,
+			existing:       controller(nullInt64(20), true),
 			expectedStatus: http.StatusConflict,
+		},
+		{
+			name:           "rejects a wrong claim token",
+			body:           gin.H{"mqtt_password": testMqttPassword, "claim_token": "an-attacker-guessing-the-token-0"},
+			existing:       controller(sql.NullInt64{}, true),
+			expectedStatus: http.StatusForbidden,
+			expectedCode:   "claim_token_invalid",
+		},
+		{
+			name:           "asks to retry while the controller has no proof on file",
+			body:           validBody,
+			existing:       controller(sql.NullInt64{}, false),
+			expectedStatus: http.StatusConflict,
+			expectedCode:   "claim_not_ready",
 		},
 	}
 
@@ -250,9 +282,14 @@ func TestClaimControllerDeviceByUIDAPI(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			defer ctrl.Finish()
 			store := mockdb.NewMockStore(ctrl)
-	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
-			if test.queryError == nil {
-				store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(test.claimed, nil)
+			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+			store.EXPECT().GetControllerDeviceByUID(gomock.Any(), "AABBCCDDEEFF").Return(test.existing, nil)
+			if test.claims {
+				claimed := test.existing
+				claimed.UserID = nullInt64(10)
+				store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(claimed, nil)
+				store.EXPECT().UpsertMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, nil)
 				store.EXPECT().GetLatestControllerDeviceConfigurationCommand(gomock.Any(), int64(1)).Return(db.ControllerDeviceConfigurationCommand{}, sql.ErrNoRows)
 				store.EXPECT().CreateControllerDeviceConfigurationCommand(gomock.Any(), gomock.Any()).Return(db.ControllerDeviceConfigurationCommand{
 					Uuid:               util.RandomUuid(),
@@ -263,18 +300,44 @@ func TestClaimControllerDeviceByUIDAPI(t *testing.T) {
 				}, nil)
 				store.EXPECT().MarkControllerDeviceConfigurationAttempt(gomock.Any(), gomock.Any()).Return(db.ControllerDeviceConfigurationCommand{}, nil)
 			} else {
-				store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(db.ControllerDevice{}, test.queryError)
-				store.EXPECT().GetControllerDeviceByUID(gomock.Any(), "AABBCCDDEEFF").Return(test.existing, test.existingError)
+				store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Times(0)
+				store.EXPECT().UpsertMqttDeviceCredential(gomock.Any(), gomock.Any()).Times(0)
 			}
 
 			server := newTestServer(t, store)
-			request := httptest.NewRequest(http.MethodPut, "/api/v1/controller-devices/claim/AABBCCDDEEFF", nil)
-			middleware.AddAuthorization(t, request, server.tokenMaker, middleware.AuthorizationTypeBearer, "user", test.userID, util.RandomUuid(), time.Minute)
+			payload, err := json.Marshal(test.body)
+			require.NoError(t, err)
+			request := httptest.NewRequest(http.MethodPut, "/api/v1/controller-devices/claim/AABBCCDDEEFF", bytes.NewReader(payload))
+			request.Header.Set("Content-Type", "application/json")
+			middleware.AddAuthorization(t, request, server.tokenMaker, middleware.AuthorizationTypeBearer, "user", 10, util.RandomUuid(), time.Minute)
 			recorder := httptest.NewRecorder()
 			server.router.ServeHTTP(recorder, request)
 
-			require.Equal(t, test.expectedStatus, recorder.Code)
+			require.Equal(t, test.expectedStatus, recorder.Code, recorder.Body.String())
+			if test.expectedCode != "" {
+				require.Contains(t, recorder.Body.String(), `"code":"`+test.expectedCode+`"`)
+			}
 		})
+	}
+}
+
+// The proof is not optional: a claim without it never reaches the service.
+func TestClaimWithoutProofIsABadRequest(t *testing.T) {
+	for _, body := range []string{``, `{}`, `{"mqtt_password":"` + testMqttPassword + `"}`, `{"claim_token":"` + testClaimToken + `"}`} {
+		ctrl := gomock.NewController(t)
+		store := mockdb.NewMockStore(ctrl)
+		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+
+		server := newTestServer(t, store)
+		request := httptest.NewRequest(http.MethodPut, "/api/v1/controller-devices/claim/AABBCCDDEEFF", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		middleware.AddAuthorization(t, request, server.tokenMaker, middleware.AuthorizationTypeBearer, "user", 10, util.RandomUuid(), time.Minute)
+		recorder := httptest.NewRecorder()
+		server.router.ServeHTTP(recorder, request)
+
+		require.Equal(t, http.StatusBadRequest, recorder.Code, body)
+		ctrl.Finish()
 	}
 }
 
@@ -284,6 +347,7 @@ func TestControllerDeviceEndpointsValidateUIDAndAuthentication(t *testing.T) {
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 		server := newTestServer(t, store)
 		request := httptest.NewRequest(http.MethodPut, "/api/v1/controller-devices/claim/not-a-uid", nil)
 		middleware.AddAuthorization(t, request, server.tokenMaker, middleware.AuthorizationTypeBearer, "user", 1, util.RandomUuid(), time.Minute)
@@ -297,6 +361,7 @@ func TestControllerDeviceEndpointsValidateUIDAndAuthentication(t *testing.T) {
 		defer ctrl.Finish()
 		store := mockdb.NewMockStore(ctrl)
 		store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+		store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 		server := newTestServer(t, store)
 		request := httptest.NewRequest(http.MethodPut, "/api/v1/controller-devices/claim/AABBCCDDEEFF", nil)
 		recorder := httptest.NewRecorder()

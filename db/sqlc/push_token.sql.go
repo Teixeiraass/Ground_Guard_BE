@@ -14,8 +14,26 @@ DELETE FROM push_tokens
 WHERE token = $1
 `
 
+// Internal cleanup only (the push provider reported the token as dead).
 func (q *Queries) DeletePushToken(ctx context.Context, token string) error {
 	_, err := q.db.ExecContext(ctx, deletePushToken, token)
+	return err
+}
+
+const deletePushTokenForUser = `-- name: DeletePushTokenForUser :exec
+DELETE FROM push_tokens
+WHERE token = $1 AND user_id = $2
+`
+
+type DeletePushTokenForUserParams struct {
+	Token  string `json:"token"`
+	UserID int64  `json:"user_id"`
+}
+
+// What a client may ask for: only its own registration. Knowing someone
+// else's token is not enough to silence their notifications.
+func (q *Queries) DeletePushTokenForUser(ctx context.Context, arg DeletePushTokenForUserParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushTokenForUser, arg.Token, arg.UserID)
 	return err
 }
 

@@ -12,6 +12,17 @@ type RegisterControllerDeviceRequest struct {
 	Name            string `json:"name"`
 	FirmwareVersion string `json:"firmware_version" binding:"required"`
 	FirmwareBuild   string `json:"firmware_build" binding:"required"`
+	// ClaimHash is the lowercase hex SHA-256 of the controller's claim
+	// token. Sent by the controller itself; the app never sends it.
+	ClaimHash string `json:"claim_hash"`
+}
+
+// ClaimControllerDeviceRequest carries what the controller handed to the
+// app over BLE: the claim token (proof of standing next to the device) and
+// the broker secret it generated. Both are required.
+type ClaimControllerDeviceRequest struct {
+	MqttPassword string `json:"mqtt_password" binding:"required"`
+	ClaimToken   string `json:"claim_token" binding:"required"`
 }
 
 type CreateControllerDeviceRequest struct {

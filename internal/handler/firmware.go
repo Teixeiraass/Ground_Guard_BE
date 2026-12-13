@@ -3,6 +3,7 @@ package handler
 import (
 	"database/sql"
 	"errors"
+	"github.com/Teixeiraass/ground_guard_be/util"
 	"net/http"
 	"strconv"
 
@@ -15,6 +16,13 @@ import (
 )
 
 func firmwareError(ctx *gin.Context, err error) {
+	if errors.Is(err, util.ErrInvalidFirmwareSignature) {
+		ctx.JSON(http.StatusBadRequest, gin.H{
+			"error": "assinatura inválida para esta versão: assine a imagem com cmd/firmware-sign",
+			"code":  "invalid_signature",
+		})
+		return
+	}
 	switch {
 	case errors.Is(err, service.ErrInvalidFirmwareVersion),
 		errors.Is(err, service.ErrInvalidFirmwareImage),

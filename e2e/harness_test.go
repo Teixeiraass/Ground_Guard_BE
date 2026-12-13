@@ -66,7 +66,7 @@ func TestMain(m *testing.M) {
 	// IP through X-Forwarded-For, trusted only from the local "proxy".
 	cfg.RateLimitEnabled = true
 	cfg.TrustedProxies = "127.0.0.1,::1"
-	cfg.FirmwareSigningKeyFile = filepath.Join("..", "keys", "firmware_signing_dev.pem")
+	cfg.FirmwareVerifyKeyFile = filepath.Join("..", "keys", "firmware_signing_dev.pub.pem")
 	topicPrefix = cfg.MQTTTopicPrefix
 
 	conn, err := sql.Open(cfg.DBDriver, cfg.DBSource)
@@ -213,6 +213,17 @@ func (u *testUser) login(t *testing.T) {
 	u.Refresh = rsp["refresh_token"].(string)
 }
 
+// refresh trades the refresh token for a new pair, as the app does.
+func (u *testUser) refresh(t *testing.T) {
+	t.Helper()
+	var rsp obj
+	apiClient{t: t, ip: u.ip}.expect(http.MethodPost, "/tokens/refresh",
+		obj{"refresh_token": u.Refresh}, http.StatusOK, &rsp)
+	u.api = apiClient{t: t, token: rsp["access_token"].(string), ip: u.ip}
+	u.SessionID = rsp["session_id"].(string)
+	u.Refresh = rsp["refresh_token"].(string)
+}
+
 func makeAdmin(t *testing.T, u *testUser) {
 	t.Helper()
 	_, err := testDB(t).Exec("UPDATE users SET is_admin = true WHERE id = $1", u.ID)
@@ -232,20 +243,40 @@ func testDB(t *testing.T) *sql.DB {
 type fakeFirmware struct {
 	t        *testing.T
 	uid      string
+	password string
 	client   mqttgo.Client
 	commands chan obj
 }
 
-// newFakeFirmware connects to the broker as the ESP32 with this UID would
-// and records every command the API sends it.
-func newFakeFirmware(t *testing.T, uid string) *fakeFirmware {
+// hashOf is the lowercase hex SHA-256 the controller registers as claim_hash.
+func hashOf(token string) string { return util.HashToken(token) }
+
+// registerController is the controller's self-registration on boot.
+func registerController(t *testing.T, uid, claimToken string) {
 	t.Helper()
-	f := &fakeFirmware{t: t, uid: uid, commands: make(chan obj, 16)}
+	anonymous(t).expect(http.MethodPost, "/controller-devices/register", obj{
+		"device_uid":       uid,
+		"firmware_version": "1.0.0",
+		"firmware_build":   "1",
+		"claim_hash":       util.HashToken(claimToken),
+	}, http.StatusOK, nil)
+}
+
+// newDevicePassword is what the firmware generates once from its RNG.
+func newDevicePassword() string { return randomHex(16) }
+
+// newFakeFirmware connects to the broker as the ESP32 with this UID would
+// (username = client id = UID, its own broker password) and records every
+// command the API sends it. The API must have registered the password first.
+func newFakeFirmware(t *testing.T, uid, password string) *fakeFirmware {
+	t.Helper()
+	f := &fakeFirmware{t: t, uid: uid, password: password, commands: make(chan obj, 16)}
 
 	opts := mqttgo.NewClientOptions().
 		AddBroker(cfg.MQTTBrokerURL).
-		// The real firmware uses its UID as client id; the broker ACL relies on it.
 		SetClientID(uid).
+		SetUsername(uid).
+		SetPassword(password).
 		SetConnectTimeout(5 * time.Second)
 	f.client = mqttgo.NewClient(opts)
 	tok := f.client.Connect()
@@ -313,34 +344,40 @@ func eventually(t *testing.T, msg string, cond func() bool) {
 type claimedController struct {
 	UID      string
 	UUID     string
+	Password string
 	firmware *fakeFirmware
 }
 
 // claimController registers a controller the way the firmware does on boot,
-// then claims it as the user the way the app does after BLE provisioning.
+// then claims it as the user the way the app does after BLE provisioning:
+// the claim carries the broker password the controller handed over BLE.
+// Only then can the controller log in to the broker.
 func claimController(t *testing.T, owner *testUser) claimedController {
 	t.Helper()
 	uid := randomDeviceUID()
-	fw := newFakeFirmware(t, uid)
+	password := newDevicePassword()
 
-	anonymous(t).expect(http.MethodPost, "/controller-devices/register", obj{
-		"device_uid":       uid,
-		"firmware_version": "1.0.0",
-		"firmware_build":   "1",
-	}, http.StatusOK, nil)
+	// The controller generates a claim token, keeps it, and registers only
+	// its hash. The token itself reaches the owner's app over BLE.
+	claimToken := newDevicePassword()
+	registerController(t, uid, claimToken)
 
 	var claimed obj
-	owner.api.expect(http.MethodPut, "/controller-devices/claim/"+uid, nil, http.StatusOK, &claimed)
+	owner.api.expect(http.MethodPut, "/controller-devices/claim/"+uid,
+		obj{"mqtt_password": password, "claim_token": claimToken}, http.StatusOK, &claimed)
 
+	fw := newFakeFirmware(t, uid, password)
+
+	// Online state comes from the firmware's retained state message; going
+	// online re-sends the configuration the claim published before the
+	// controller could log in.
+	fw.publish("state", obj{"status": "ONLINE", "is_online": true, "is_irrigating": false})
 	cmd := fw.awaitCommand("CONFIGURE_CONTROLLER")
 	fw.publish("events", obj{"command_id": cmd["command_id"], "status": "SUCCESS"})
-
-	// Online state comes from the firmware's retained state message.
-	fw.publish("state", obj{"status": "ONLINE", "is_online": true, "is_irrigating": false})
 	eventually(t, "controller online", func() bool {
 		c, err := store.GetControllerDeviceByUID(context.Background(), uid)
 		return err == nil && c.IsOnline
 	})
 
-	return claimedController{UID: uid, UUID: claimed["uuid"].(string), firmware: fw}
+	return claimedController{UID: uid, UUID: claimed["uuid"].(string), Password: password, firmware: fw}
 }

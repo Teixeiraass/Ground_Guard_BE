@@ -7,6 +7,6 @@ type RequestPasswordResetRequest struct {
 
 type ConfirmPasswordResetRequest struct {
 	Token          string `json:"token" binding:"required"`
-	NewPassword    string `json:"new_password" binding:"required,min=6"`
+	NewPassword    string `json:"new_password" binding:"required"`
 	TurnstileToken string `json:"turnstile_token"`
 }

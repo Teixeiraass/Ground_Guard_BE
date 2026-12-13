@@ -62,6 +62,21 @@ func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswo
 	return i, err
 }
 
+const getLatestPasswordResetRequest = `-- name: GetLatestPasswordResetRequest :one
+SELECT created_at FROM password_reset_tokens
+WHERE user_id = $1
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+// Used to throttle reset emails per account.
+func (q *Queries) GetLatestPasswordResetRequest(ctx context.Context, userID int64) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getLatestPasswordResetRequest, userID)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const getValidPasswordResetToken = `-- name: GetValidPasswordResetToken :one
 SELECT id, user_id, token_hash, expires_at, used_at, created_at FROM password_reset_tokens
 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()

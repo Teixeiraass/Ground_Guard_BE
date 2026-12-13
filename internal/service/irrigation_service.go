@@ -74,7 +74,7 @@ func (s *irrigationService) CreateIrrigationCommand(ctx context.Context, req dto
 
 	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
 	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to authenticated user")
+		return nil, ErrDeviceNotOwned
 	}
 
 	return s.fireIrrigationCommand(ctx, device, userID, req.Action, req.Duration, sql.NullInt64{})
@@ -86,7 +86,7 @@ func (s *irrigationService) CreateIrrigationCommand(ctx context.Context, req dto
 // (scheduleID set), so both paths get the same pending/active guards.
 func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db.Device, userID int64, action string, duration *int32, scheduleID sql.NullInt64) (*db.IrrigationCommand, error) {
 	if !strings.EqualFold(strings.TrimSpace(device.Status), "ativo") {
-		return nil, errors.New("device is inactive, cannot send command")
+		return nil, ErrDeviceInactive
 	}
 
 	pending, err := s.store.ExistsPendingIrrigationCommand(ctx, device.ID)
@@ -95,7 +95,7 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 	}
 
 	if pending {
-		return nil, errors.New("device already has a pending command")
+		return nil, ErrDeviceHasPendingCommand
 	}
 
 	active, err := s.store.ExistsActiveIrrigationAction(ctx, device.ID)
@@ -106,11 +106,11 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 	switch action {
 	case "START":
 		if active {
-			return nil, errors.New("device is already irrigating")
+			return nil, ErrDeviceAlreadyIrrigating
 		}
 	case "STOP":
 		if !active {
-			return nil, errors.New("device is not irrigating")
+			return nil, ErrDeviceNotIrrigating
 		}
 	}
 
@@ -322,7 +322,7 @@ func (s *irrigationService) GetWaterConsumptionForDevices(ctx context.Context, u
 		volume := int64(action.WaterVolumeMl.Int32)
 		startedAt := action.StartedAt.In(window.currentStart.Location())
 
-		if startedAt.Before(window.currentStart) == false && startedAt.Before(window.currentEnd) {
+		if !startedAt.Before(window.currentStart) && startedAt.Before(window.currentEnd) {
 			currentTotal += volume
 			bucketIndex := int(startedAt.Sub(window.currentStart) / window.bucketDuration)
 			if bucketIndex >= 0 && bucketIndex < len(points) {
@@ -486,7 +486,7 @@ func (s *irrigationService) resolveDeviceID(ctx context.Context, userID int64, d
 
 	deviceUserID, err := s.store.GetDeviceUserID(ctx, *deviceUUID)
 	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to authenticated user")
+		return nil, ErrDeviceNotOwned
 	}
 
 	return &device.ID, nil
@@ -503,12 +503,12 @@ func (s *irrigationService) CreateIrrigationSchedule(ctx context.Context, req dt
 	}
 	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
 	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to authenticated user")
+		return nil, ErrDeviceNotOwned
 	}
 
 	startTime, err := dto.ScheduleTime(req.StartTime)
 	if err != nil {
-		return nil, errors.New("start_time must use HH:MM format")
+		return nil, ErrInvalidStartTime
 	}
 	if err := validateScheduleDays(req.DaysOfWeek); err != nil {
 		return nil, err
@@ -554,7 +554,7 @@ func (s *irrigationService) GetIrrigationSchedule(ctx context.Context, scheduleU
 func (s *irrigationService) UpdateIrrigationSchedule(ctx context.Context, scheduleUUID uuid.UUID, req dto.UpdateIrrigationScheduleRequest, userID int64) (*db.IrrigationSchedule, error) {
 	startTime, err := dto.ScheduleTime(req.StartTime)
 	if err != nil {
-		return nil, errors.New("start_time must use HH:MM format")
+		return nil, ErrInvalidStartTime
 	}
 	if err := validateScheduleDays(req.DaysOfWeek); err != nil {
 		return nil, err
@@ -635,6 +635,23 @@ func (s *irrigationService) ProcessDueIrrigationSchedules(ctx context.Context) e
 // ProcessUpcomingIrrigationNotifications warns users a few minutes before an
 // enabled schedule is about to fire automatically, so there's a heads-up
 // before the irrigation actually starts (not just at the exact instant).
+// nextRunWithinLeadWindow returns the schedule's run that starts within the
+// lead time from now, if any. It looks at today and tomorrow: a run just
+// after midnight has its lead window on the previous day, and judging only
+// by today's date and weekday would never announce it.
+func nextRunWithinLeadWindow(sched db.IrrigationSchedule, now time.Time) (time.Time, bool) {
+	for _, day := range []time.Time{now, now.AddDate(0, 0, 1)} {
+		if !scheduleRunsOnWeekday(sched.DaysOfWeek, day.Weekday()) {
+			continue
+		}
+		scheduledAt := time.Date(day.Year(), day.Month(), day.Day(), sched.StartTime.Hour(), sched.StartTime.Minute(), 0, 0, now.Location())
+		if !now.Before(scheduledAt.Add(-irrigationScheduleLeadTime)) && now.Before(scheduledAt) {
+			return scheduledAt, true
+		}
+	}
+	return time.Time{}, false
+}
+
 func (s *irrigationService) ProcessUpcomingIrrigationNotifications(ctx context.Context) error {
 	schedules, err := s.store.ListEnabledIrrigationSchedules(ctx)
 	if err != nil {
@@ -645,16 +662,13 @@ func (s *irrigationService) ProcessUpcomingIrrigationNotifications(ctx context.C
 	var firstErr error
 
 	for _, sched := range schedules {
-		if !scheduleRunsOnWeekday(sched.DaysOfWeek, now.Weekday()) {
+		scheduledAt, due := nextRunWithinLeadWindow(sched, now)
+		if !due {
 			continue
 		}
-		if sched.LeadNotifiedAt.Valid && isSameLocalDay(sched.LeadNotifiedAt.Time, now) {
-			continue
-		}
-
-		scheduledAt := time.Date(now.Year(), now.Month(), now.Day(), sched.StartTime.Hour(), sched.StartTime.Minute(), 0, 0, now.Location())
-		leadThreshold := scheduledAt.Add(-irrigationScheduleLeadTime)
-		if now.Before(leadThreshold) || !now.Before(scheduledAt) {
+		// Already announced for this run (the worker ticks more than once
+		// inside the window).
+		if sched.LeadNotifiedAt.Valid && !sched.LeadNotifiedAt.Time.Before(scheduledAt.Add(-irrigationScheduleLeadTime)) {
 			continue
 		}
 

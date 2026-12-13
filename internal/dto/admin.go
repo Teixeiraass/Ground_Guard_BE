@@ -22,15 +22,15 @@ type BanUserRequest struct {
 }
 
 type AdminUserResponse struct {
-	Uuid      uuid.UUID `json:"uuid"`
-	Username  string    `json:"username"`
-	FullName  string    `json:"full_name"`
-	Email     string    `json:"email"`
-	Status    string    `json:"status"`
-	BanReason *string   `json:"ban_reason"`
+	Uuid      uuid.UUID  `json:"uuid"`
+	Username  string     `json:"username"`
+	FullName  string     `json:"full_name"`
+	Email     string     `json:"email"`
+	Status    string     `json:"status"`
+	BanReason *string    `json:"ban_reason"`
 	BannedAt  *time.Time `json:"banned_at"`
-	IsAdmin   bool      `json:"is_admin"`
-	CreatedAt time.Time `json:"created_at"`
+	IsAdmin   bool       `json:"is_admin"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 func NewAdminUserResponse(user db.User) AdminUserResponse {

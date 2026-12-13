@@ -52,7 +52,10 @@ func newLimits(enabled bool) limits {
 var rl limits
 
 func Setup(tokenMaker token.Maker, store db.Store, handlers Handlers, opts Options) *gin.Engine {
-	router := gin.Default()
+	// Not gin.Default(): its logger prints full URLs, and some of ours carry
+	// one-time tokens. AccessLog logs the route template instead.
+	router := gin.New()
+	router.Use(middleware.AccessLog(), gin.Recovery())
 
 	// Without this gin trusts X-Forwarded-For from anyone, so rate limits
 	// and audit logs could be bypassed with a forged header.
@@ -61,6 +64,9 @@ func Setup(tokenMaker token.Maker, store db.Store, handlers Handlers, opts Optio
 		if p = strings.TrimSpace(p); p != "" {
 			proxies = append(proxies, p)
 		}
+	}
+	if len(proxies) == 0 && gin.Mode() == gin.ReleaseMode {
+		log.Printf("WARNING: TRUSTED_PROXIES is empty in release mode. Behind a reverse proxy every client will share one IP: rate limits will throttle all users together.")
 	}
 	if err := router.SetTrustedProxies(proxies); err != nil {
 		log.Printf("invalid TRUSTED_PROXIES %q: %v", opts.TrustedProxies, err)

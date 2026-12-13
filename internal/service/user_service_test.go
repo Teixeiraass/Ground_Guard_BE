@@ -3,6 +3,8 @@ package service_test
 import (
 	"context"
 	"database/sql"
+	"github.com/lib/pq"
+	"strings"
 	"testing"
 	"time"
 
@@ -178,7 +180,7 @@ func TestChangePasswordRejectsWrongCurrentPassword(t *testing.T) {
 
 	userService := newTestUserService(store)
 
-	err = userService.ChangePassword(context.Background(), user.Uuid, "wrong-password", "new-password")
+	err = userService.ChangePassword(context.Background(), user.Uuid, uuid.New(), "wrong-password", "new-password")
 	require.ErrorIs(t, err, service.ErrCurrentPasswordIncorrect)
 }
 
@@ -200,10 +202,15 @@ func TestChangePasswordSucceedsAndPersistsNewHash(t *testing.T) {
 			require.NoError(t, util.CheckPassword("new-password", arg.HashedPassword))
 		}).
 		Return(user, nil)
+	// Every other session is closed; the one making the change survives.
+	currentSession := uuid.New()
+	store.EXPECT().
+		BlockOtherSessionsForUser(gomock.Any(), db.BlockOtherSessionsForUserParams{UserID: user.ID, ID: currentSession}).
+		Return(nil)
 
 	userService := newTestUserService(store)
 
-	err = userService.ChangePassword(context.Background(), user.Uuid, "correct-password", "new-password")
+	err = userService.ChangePassword(context.Background(), user.Uuid, currentSession, "correct-password", "new-password")
 	require.NoError(t, err)
 }
 
@@ -296,6 +303,7 @@ func TestRequestPasswordResetCreatesTokenWhenEmailExists(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
+	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Time{}, sql.ErrNoRows)
 	store.EXPECT().
 		CreatePasswordResetToken(gomock.Any(), gomock.Any()).
 		Do(func(_ context.Context, arg db.CreatePasswordResetTokenParams) {
@@ -308,6 +316,78 @@ func TestRequestPasswordResetCreatesTokenWhenEmailExists(t *testing.T) {
 
 	err := userService.RequestPasswordReset(context.Background(), user.Email, "", "127.0.0.1")
 	require.NoError(t, err)
+}
+
+func TestRequestPasswordResetIsThrottledPerAccount(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	user := db.User{ID: 7, Uuid: uuid.New(), Email: util.RandomEmail()}
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
+	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Now().Add(-30*time.Second), nil)
+	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
+
+	userService := newTestUserService(store)
+
+	// Same answer as a real send, so the caller can't tell it was throttled.
+	err := userService.RequestPasswordReset(context.Background(), user.Email, "", "10.0.0.1")
+	require.NoError(t, err)
+}
+
+func TestRequestPasswordResetSendsAgainAfterInterval(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	user := db.User{ID: 8, Uuid: uuid.New(), Email: util.RandomEmail()}
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
+	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Now().Add(-3*time.Minute), nil)
+	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(1).Return(db.PasswordResetToken{}, nil)
+
+	userService := newTestUserService(store)
+
+	err := userService.RequestPasswordReset(context.Background(), user.Email, "", "10.0.0.1")
+	require.NoError(t, err)
+}
+
+func TestRequestPasswordResetFromAppWorksWithCaptchaConfigured(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	user := db.User{ID: 9, Uuid: uuid.New(), Email: util.RandomEmail()}
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().GetUserByEmail(gomock.Any(), user.Email).Return(user, nil)
+	store.EXPECT().GetLatestPasswordResetRequest(gomock.Any(), user.ID).Return(time.Time{}, sql.ErrNoRows)
+	store.EXPECT().CreatePasswordResetToken(gomock.Any(), gomock.Any()).Times(1).Return(db.PasswordResetToken{}, nil)
+
+	tokenMaker, err := token.NewPasetoMaker(util.RandomString(32))
+	require.NoError(t, err)
+	config := util.Config{AccessTokenDuration: time.Minute, RefreshTokenDuration: time.Hour, TurnstileSecretKey: "configured"}
+	userService := service.NewUserService(store, tokenMaker, config)
+
+	// The app sends no captcha token; the request must still go through.
+	err = userService.RequestPasswordReset(context.Background(), user.Email, "", "10.0.0.1")
+	require.NoError(t, err)
+}
+
+func TestConfirmPasswordResetRequiresCaptchaWhenConfigured(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
+
+	tokenMaker, err := token.NewPasetoMaker(util.RandomString(32))
+	require.NoError(t, err)
+	config := util.Config{AccessTokenDuration: time.Minute, RefreshTokenDuration: time.Hour, TurnstileSecretKey: "configured"}
+	userService := service.NewUserService(store, tokenMaker, config)
+
+	err = userService.ConfirmPasswordReset(context.Background(), "raw-token", "NovaSenha123", "", "10.0.0.1")
+	require.ErrorIs(t, err, service.ErrInvalidOrExpiredToken)
 }
 
 func TestConfirmPasswordResetRejectsInvalidToken(t *testing.T) {
@@ -349,4 +429,82 @@ func TestConfirmPasswordResetUpdatesPasswordAndRevokesSessions(t *testing.T) {
 
 	err := userService.ConfirmPasswordReset(context.Background(), "raw-token", "new-password", "", "127.0.0.1")
 	require.NoError(t, err)
+}
+
+func signupRequest() dto.CreateUserRequest {
+	return dto.CreateUserRequest{Username: "ana", FullName: "Ana", Email: "Ana@Example.com", Password: "uma-senha-boa"}
+}
+
+// An address already in use is reported with a typed error the handler
+// answers like a success; nothing else about the account is touched.
+func TestCreateUserReportsExistingEmailWithoutTouchingTheAccount(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, arg db.CreateUserParams) (db.User, error) {
+			require.Equal(t, "ana@example.com", arg.Email, "emails are compared normalized")
+			return db.User{}, &pq.Error{Code: "23505", Constraint: "users_email_key"}
+		})
+	store.EXPECT().SetEmailVerificationToken(gomock.Any(), gomock.Any()).Times(0)
+
+	_, err := newTestUserService(store).CreateUser(context.Background(), signupRequest())
+	require.ErrorIs(t, err, service.ErrEmailAlreadyRegistered)
+}
+
+func TestCreateUserDoesNotHideOtherDatabaseErrors(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).Return(db.User{}, sql.ErrConnDone)
+
+	_, err := newTestUserService(store).CreateUser(context.Background(), signupRequest())
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	require.NotErrorIs(t, err, service.ErrEmailAlreadyRegistered)
+}
+
+func TestNewPasswordsMustRespectThePolicyEverywhere(t *testing.T) {
+	weak := []string{"1234567", strings.Repeat("a", 73)}
+
+	t.Run("signup", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		store := mockdb.NewMockStore(ctrl) // no calls expected
+		for _, pw := range weak {
+			req := signupRequest()
+			req.Password = pw
+			_, err := newTestUserService(store).CreateUser(context.Background(), req)
+			require.Error(t, err, pw)
+		}
+	})
+
+	t.Run("change password", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		hashed, err := util.HashPassword("senha-atual-ok")
+		require.NoError(t, err)
+		user := db.User{ID: 1, Uuid: uuid.New(), HashedPassword: hashed}
+		store := mockdb.NewMockStore(ctrl)
+		store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil).Times(len(weak))
+		store.EXPECT().UpdateUserPassword(gomock.Any(), gomock.Any()).Times(0)
+		for _, pw := range weak {
+			err := newTestUserService(store).ChangePassword(context.Background(), user.Uuid, uuid.New(), "senha-atual-ok", pw)
+			require.Error(t, err, pw)
+			require.NotErrorIs(t, err, service.ErrCurrentPasswordIncorrect)
+		}
+	})
+
+	// A rejected password must not burn the reset link.
+	t.Run("password reset keeps the link usable", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		store := mockdb.NewMockStore(ctrl)
+		store.EXPECT().ConsumePasswordResetToken(gomock.Any(), gomock.Any()).Times(0)
+		for _, pw := range weak {
+			err := newTestUserService(store).ConfirmPasswordReset(context.Background(), "raw-token", pw, "", "10.0.0.1")
+			require.Error(t, err, pw)
+		}
+	})
 }

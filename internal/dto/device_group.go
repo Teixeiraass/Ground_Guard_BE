@@ -84,16 +84,16 @@ func NewDeviceGroupDetailResponse(group db.DeviceGroup, devices []db.Device) Dev
 }
 
 type DeviceGroupStatisticsResponse struct {
-	GroupUuid         uuid.UUID                  `json:"group_uuid"`
-	Date              string                     `json:"date"`
-	Period            string                     `json:"period"`
-	DeviceCount       int                        `json:"device_count"`
-	OnlineCount       int                        `json:"online_count"`
-	IrrigatingCount   int                        `json:"irrigating_count"`
-	AvgSoilMoisture   *float64                   `json:"avg_soil_moisture,omitempty"`
-	MinSoilMoisture   *int32                     `json:"min_soil_moisture,omitempty"`
-	MaxSoilMoisture   *int32                     `json:"max_soil_moisture,omitempty"`
-	WaterConsumption  WaterConsumptionResponse   `json:"water_consumption"`
+	GroupUuid         uuid.UUID                   `json:"group_uuid"`
+	Date              string                      `json:"date"`
+	Period            string                      `json:"period"`
+	DeviceCount       int                         `json:"device_count"`
+	OnlineCount       int                         `json:"online_count"`
+	IrrigatingCount   int                         `json:"irrigating_count"`
+	AvgSoilMoisture   *float64                    `json:"avg_soil_moisture,omitempty"`
+	MinSoilMoisture   *int32                      `json:"min_soil_moisture,omitempty"`
+	MaxSoilMoisture   *int32                      `json:"max_soil_moisture,omitempty"`
+	WaterConsumption  WaterConsumptionResponse    `json:"water_consumption"`
 	IrrigationHistory []IrrigationHistoryResponse `json:"irrigation_history"`
 }
 

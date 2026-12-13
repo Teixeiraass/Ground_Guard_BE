@@ -116,6 +116,43 @@ func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (Dev
 	return i, err
 }
 
+const detachDevicesFromController = `-- name: DetachDevicesFromController :many
+UPDATE devices
+SET controller_device_id = NULL, group_id = NULL, latitude = NULL, longitude = NULL
+WHERE controller_device_id = $1
+RETURNING id, device_uid
+`
+
+type DetachDevicesFromControllerRow struct {
+	ID        int64  `json:"id"`
+	DeviceUid string `json:"device_uid"`
+}
+
+// Used when a controller leaves an account: its sensors go with it, without
+// the previous owner's group or map position.
+func (q *Queries) DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error) {
+	rows, err := q.db.QueryContext(ctx, detachDevicesFromController, controllerDeviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DetachDevicesFromControllerRow{}
+	for rows.Next() {
+		var i DetachDevicesFromControllerRow
+		if err := rows.Scan(&i.ID, &i.DeviceUid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDevice = `-- name: GetDevice :one
 SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
 WHERE uuid = $1 LIMIT 1
@@ -591,7 +628,7 @@ func (q *Queries) UnlinkDeviceFromControllerDevice(ctx context.Context, arg Unli
 
 const unlinkDeviceFromUserController = `-- name: UnlinkDeviceFromUserController :one
 UPDATE devices
-SET controller_device_id = NULL
+SET controller_device_id = NULL, group_id = NULL, latitude = NULL, longitude = NULL
 FROM controller_devices
 WHERE devices.uuid = $1
   AND controller_devices.id = devices.controller_device_id
@@ -604,6 +641,8 @@ type UnlinkDeviceFromUserControllerParams struct {
 	UserID sql.NullInt64 `json:"user_id"`
 }
 
+// Leaving an account also leaves its group and its place on the map: both
+// belong to the previous owner, not to the device.
 func (q *Queries) UnlinkDeviceFromUserController(ctx context.Context, arg UnlinkDeviceFromUserControllerParams) (Device, error) {
 	row := q.db.QueryRowContext(ctx, unlinkDeviceFromUserController, arg.Uuid, arg.UserID)
 	var i Device

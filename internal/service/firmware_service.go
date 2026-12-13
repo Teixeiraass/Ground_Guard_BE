@@ -51,7 +51,7 @@ var (
 	ErrControllerIrrigating    = errors.New("controller is irrigating")
 	ErrOtaInProgress           = errors.New("an update is already in progress")
 	ErrControllerNotOwned      = errors.New("controller doesn't belong to authenticated user")
-	ErrFirmwareSigningDisabled = errors.New("firmware signing key is not configured (FIRMWARE_SIGNING_KEY_FILE)")
+	ErrFirmwareSigningDisabled = errors.New("firmware verification key is not configured (FIRMWARE_SIGNING_PUBLIC_KEY_FILE)")
 )
 
 type FirmwareService interface {
@@ -73,18 +73,21 @@ type firmwareService struct {
 	notifications NotificationService
 	storageDir    string
 	location      *time.Location
-	signingKey    *ecdsa.PrivateKey
+	verifyKey     *ecdsa.PublicKey
 }
 
-// NewFirmwareService: without a signing key nothing can be published, since
-// controllers reject unsigned images.
+// NewFirmwareService takes the PUBLIC half of the firmware signing key.
+// Releases are signed offline (cmd/firmware-sign) and the API only checks
+// the signature: the private key never lives on the server, so taking over
+// the API or an admin account is not enough to push firmware to the fleet.
+// Without the key nothing can be published.
 func NewFirmwareService(
 	store db.Store,
 	mqttClient client.Client,
 	hub *websocket.Hub,
 	notifications NotificationService,
 	storageDir string,
-	signingKey *ecdsa.PrivateKey,
+	verifyKey *ecdsa.PublicKey,
 ) FirmwareService {
 	if mqttClient == nil {
 		mqttClient = client.NewNoopClient()
@@ -100,14 +103,15 @@ func NewFirmwareService(
 		notifications: notifications,
 		storageDir:    storageDir,
 		location:      location,
-		signingKey:    signingKey,
+		verifyKey:     verifyKey,
 	}
 }
 
 func (s *firmwareService) PublishRelease(ctx context.Context, form dto.PublishFirmwareForm, file io.Reader) (db.FirmwareRelease, error) {
-	if s.signingKey == nil {
+	if s.verifyKey == nil {
 		return db.FirmwareRelease{}, ErrFirmwareSigningDisabled
 	}
+	signature := strings.TrimSpace(form.Signature)
 	version := strings.TrimSpace(form.Version)
 	if !util.IsValidVersion(version) {
 		return db.FirmwareRelease{}, ErrInvalidFirmwareVersion
@@ -126,13 +130,9 @@ func (s *firmwareService) PublishRelease(ctx context.Context, form dto.PublishFi
 		return db.FirmwareRelease{}, err
 	}
 
-	digest, err := hex.DecodeString(sum)
-	if err != nil {
-		os.Remove(path)
-		return db.FirmwareRelease{}, err
-	}
-	signature, err := util.SignFirmwareDigest(s.signingKey, digest)
-	if err != nil {
+	// The signature covers version, hash and size. An image that wasn't
+	// signed for exactly this release is deleted, never stored.
+	if err := util.VerifyFirmwareManifest(s.verifyKey, version, sum, size, signature); err != nil {
 		os.Remove(path)
 		return db.FirmwareRelease{}, err
 	}

@@ -37,7 +37,10 @@ func TestClaimPublishesControllerConfigurationWithoutSecrets(t *testing.T) {
 		Status:             "PENDING",
 	}
 
+	controller = withClaimProof(controller)
+	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controller.ControllerDeviceUid).Return(controller, nil)
 	store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().UpsertMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, nil)
 	store.EXPECT().GetLatestControllerDeviceConfigurationCommand(gomock.Any(), int64(7)).Return(db.ControllerDeviceConfigurationCommand{}, sql.ErrNoRows)
 	store.EXPECT().CreateControllerDeviceConfigurationCommand(gomock.Any(), gomock.Any()).Return(command, nil)
 	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
@@ -59,8 +62,8 @@ func TestClaimPublishesControllerConfigurationWithoutSecrets(t *testing.T) {
 	sentCommand.Status = "SENT"
 	store.EXPECT().MarkControllerDeviceConfigurationAttempt(gomock.Any(), gomock.Any()).Return(sentCommand, nil)
 
-	sut := service.NewControllerDeviceService(store, mqttClient)
-	got, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42)
+	sut := service.NewControllerDeviceServiceWithCredentials(store, mqttClient, &recordingCreds{})
+	got, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42, claimRequest())
 
 	require.NoError(t, err)
 	require.Equal(t, controller.Uuid, got.Uuid)
@@ -77,15 +80,18 @@ func TestClaimKeepsPendingWhenMQTTPublishFails(t *testing.T) {
 	controller := db.ControllerDevice{ID: 8, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
 	command := db.ControllerDeviceConfigurationCommand{Uuid: uuid.New(), ControllerDeviceID: 8, Action: mqtt.ConfigureControllerAction, Timezone: "America/Sao_Paulo"}
 
+	controller = withClaimProof(controller)
+	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controller.ControllerDeviceUid).Return(controller, nil)
 	store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().UpsertMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, nil)
 	store.EXPECT().GetLatestControllerDeviceConfigurationCommand(gomock.Any(), int64(8)).Return(db.ControllerDeviceConfigurationCommand{}, sql.ErrNoRows)
 	store.EXPECT().CreateControllerDeviceConfigurationCommand(gomock.Any(), gomock.Any()).Return(command, nil)
 	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
 	mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Return(errors.New("broker unavailable"))
 	store.EXPECT().MarkControllerDeviceConfigurationAttempt(gomock.Any(), gomock.Any()).Return(command, nil)
 
-	sut := service.NewControllerDeviceService(store, mqttClient)
-	_, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42)
+	sut := service.NewControllerDeviceServiceWithCredentials(store, mqttClient, &recordingCreds{})
+	_, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42, claimRequest())
 
 	require.NoError(t, err)
 	require.Equal(t, "PENDING", configuration.Status)
@@ -100,11 +106,14 @@ func TestClaimReusesActiveConfigurationCommand(t *testing.T) {
 	controller := db.ControllerDevice{ID: 9, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
 	command := db.ControllerDeviceConfigurationCommand{Uuid: uuid.New(), ControllerDeviceID: 9, Status: "SENT"}
 
+	controller = withClaimProof(controller)
+	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), controller.ControllerDeviceUid).Return(controller, nil)
 	store.EXPECT().ClaimControllerDeviceByUID(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().UpsertMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(db.MqttDeviceCredential{}, nil)
 	store.EXPECT().GetLatestControllerDeviceConfigurationCommand(gomock.Any(), int64(9)).Return(command, nil)
 
-	sut := service.NewControllerDeviceService(store, mqttClient)
-	_, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42)
+	sut := service.NewControllerDeviceServiceWithCredentials(store, mqttClient, &recordingCreds{})
+	_, configuration, err := sut.ClaimControllerDeviceByUID(context.Background(), controller.ControllerDeviceUid, 42, claimRequest())
 
 	require.NoError(t, err)
 	require.Equal(t, command.Uuid, configuration.CommandID)

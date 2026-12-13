@@ -28,3 +28,10 @@ RETURNING *;
 UPDATE password_reset_tokens
 SET used_at = now()
 WHERE user_id = $1 AND used_at IS NULL;
+
+-- name: GetLatestPasswordResetRequest :one
+-- Used to throttle reset emails per account.
+SELECT created_at FROM password_reset_tokens
+WHERE user_id = $1
+ORDER BY created_at DESC
+LIMIT 1;

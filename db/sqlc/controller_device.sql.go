@@ -17,7 +17,7 @@ const claimControllerDeviceByUID = `-- name: ClaimControllerDeviceByUID :one
 UPDATE controller_devices
 SET user_id = $1
 WHERE UPPER(controller_device_uid) = UPPER(CAST($2 AS TEXT)) AND (user_id IS NULL OR user_id = $1)
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type ClaimControllerDeviceByUIDParams struct {
@@ -49,8 +49,20 @@ func (q *Queries) ClaimControllerDeviceByUID(ctx context.Context, arg ClaimContr
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
+}
+
+const clearControllerDeviceClaimHash = `-- name: ClearControllerDeviceClaimHash :exec
+UPDATE controller_devices
+SET claim_hash = NULL
+WHERE id = $1
+`
+
+func (q *Queries) ClearControllerDeviceClaimHash(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, clearControllerDeviceClaimHash, id)
+	return err
 }
 
 const createControllerDevice = `-- name: CreateControllerDevice :one
@@ -66,7 +78,7 @@ INSERT INTO controller_devices (
   user_id
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8, $9
-) RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+) RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type CreateControllerDeviceParams struct {
@@ -115,12 +127,13 @@ func (q *Queries) CreateControllerDevice(ctx context.Context, arg CreateControll
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
 
 const getControllerDevice = `-- name: GetControllerDevice :one
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE uuid = $1 LIMIT 1
 `
 
@@ -148,12 +161,13 @@ func (q *Queries) GetControllerDevice(ctx context.Context, argUuid uuid.UUID) (C
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
 
 const getControllerDeviceByID = `-- name: GetControllerDeviceByID :one
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE id = $1 LIMIT 1
 `
 
@@ -181,12 +195,13 @@ func (q *Queries) GetControllerDeviceByID(ctx context.Context, id int64) (Contro
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
 
 const getControllerDeviceByUID = `-- name: GetControllerDeviceByUID :one
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE UPPER(controller_device_uid) = UPPER(CAST($1 AS TEXT)) LIMIT 1
 `
 
@@ -214,12 +229,13 @@ func (q *Queries) GetControllerDeviceByUID(ctx context.Context, controllerDevice
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
 
 const getControllerDeviceForUpdate = `-- name: GetControllerDeviceForUpdate :one
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE uuid = $1 LIMIT 1
 FOR NO KEY UPDATE
 `
@@ -248,12 +264,13 @@ func (q *Queries) GetControllerDeviceForUpdate(ctx context.Context, argUuid uuid
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
 
 const listControllerDevices = `-- name: ListControllerDevices :many
-SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version FROM controller_devices
+SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE user_id = $1
 ORDER BY id
 LIMIT $2
@@ -296,6 +313,7 @@ func (q *Queries) ListControllerDevices(ctx context.Context, arg ListControllerD
 			&i.OtaRequestedAt,
 			&i.OtaUpdatedAt,
 			&i.UpdateNotifiedVersion,
+			&i.ClaimHash,
 		); err != nil {
 			return nil, err
 		}
@@ -310,11 +328,54 @@ func (q *Queries) ListControllerDevices(ctx context.Context, arg ListControllerD
 	return items, nil
 }
 
+const setControllerDeviceClaimHashIfAbsent = `-- name: SetControllerDeviceClaimHashIfAbsent :one
+UPDATE controller_devices
+SET claim_hash = $2
+WHERE id = $1 AND claim_hash IS NULL
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
+`
+
+type SetControllerDeviceClaimHashIfAbsentParams struct {
+	ID        int64          `json:"id"`
+	ClaimHash sql.NullString `json:"claim_hash"`
+}
+
+// First hash wins (the controller registers it on its first connection);
+// a different hash later never replaces it.
+func (q *Queries) SetControllerDeviceClaimHashIfAbsent(ctx context.Context, arg SetControllerDeviceClaimHashIfAbsentParams) (ControllerDevice, error) {
+	row := q.db.QueryRowContext(ctx, setControllerDeviceClaimHashIfAbsent, arg.ID, arg.ClaimHash)
+	var i ControllerDevice
+	err := row.Scan(
+		&i.ID,
+		&i.Uuid,
+		&i.ControllerDeviceUid,
+		&i.Name,
+		&i.FirmwareVersion,
+		&i.FirmwareBuild,
+		&i.LastUpdate,
+		&i.IpAddress,
+		&i.WifiSsid,
+		&i.IsOnline,
+		&i.LastSeen,
+		&i.UserID,
+		&i.CreatedAt,
+		&i.AutoUpdate,
+		&i.OtaStatus,
+		&i.OtaTargetVersion,
+		&i.OtaError,
+		&i.OtaRequestedAt,
+		&i.OtaUpdatedAt,
+		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
+	)
+	return i, err
+}
+
 const unlinkControllerDeviceFromUser = `-- name: UnlinkControllerDeviceFromUser :one
 UPDATE controller_devices
 SET user_id = NULL
 WHERE uuid = $1 AND user_id = $2
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UnlinkControllerDeviceFromUserParams struct {
@@ -346,6 +407,7 @@ func (q *Queries) UnlinkControllerDeviceFromUser(ctx context.Context, arg Unlink
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -359,7 +421,7 @@ SET
     wifi_ssid = $4,
     last_seen = NOW()
 WHERE UPPER(controller_device_uid) = UPPER(CAST($5 AS TEXT))
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateControllerDeviceRegistrationParams struct {
@@ -400,6 +462,7 @@ func (q *Queries) UpdateControllerDeviceRegistration(ctx context.Context, arg Up
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -409,7 +472,7 @@ UPDATE controller_devices
 SET
     is_online = $1
 WHERE UPPER(controller_device_uid) = UPPER(CAST($2 AS TEXT))
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateControllerDeviceStateParams struct {
@@ -441,6 +504,7 @@ func (q *Queries) UpdateControllerDeviceState(ctx context.Context, arg UpdateCon
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -452,7 +516,7 @@ SET
     ip_address = $2,
     wifi_ssid = $3
 WHERE UPPER(controller_device_uid) = UPPER(CAST($4 AS TEXT))
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateControllerDeviceTelemetryByUIDParams struct {
@@ -491,6 +555,7 @@ func (q *Queries) UpdateControllerDeviceTelemetryByUID(ctx context.Context, arg 
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }
@@ -499,7 +564,7 @@ const updateNameControllerDevice = `-- name: UpdateNameControllerDevice :one
 UPDATE controller_devices
 set name = $2
 WHERE uuid = $1
-RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version
+RETURNING id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash
 `
 
 type UpdateNameControllerDeviceParams struct {
@@ -531,6 +596,7 @@ func (q *Queries) UpdateNameControllerDevice(ctx context.Context, arg UpdateName
 		&i.OtaRequestedAt,
 		&i.OtaUpdatedAt,
 		&i.UpdateNotifiedVersion,
+		&i.ClaimHash,
 	)
 	return i, err
 }

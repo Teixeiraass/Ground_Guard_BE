@@ -5354,6 +5354,10 @@ const docTemplate = `{
                 "device_uid": {
                     "type": "string"
                 },
+                "mqtt_password": {
+                    "description": "MqttPassword is the broker secret the sensor generated on first boot.\nThe first one registered for a UID wins (trust on first use); it is\nrequired on /devices/register, where it is the sensor's only proof of\nidentity.",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -6122,6 +6126,10 @@ const docTemplate = `{
                 "firmware_version"
             ],
             "properties": {
+                "claim_hash": {
+                    "description": "ClaimHash is the lowercase hex SHA-256 of the controller's claim\ntoken. Sent by the controller itself; the app never sends it.",
+                    "type": "string"
+                },
                 "device_uid": {
                     "type": "string"
                 },
@@ -6173,6 +6181,15 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "access_token": {
+                    "type": "string"
+                },
+                "refresh_token": {
+                    "type": "string"
+                },
+                "refresh_token_expires_at": {
+                    "type": "string"
+                },
+                "session_id": {
                     "type": "string"
                 }
             }

@@ -74,8 +74,10 @@ WHERE devices.qr_token = $1
 RETURNING devices.*;
 
 -- name: UnlinkDeviceFromUserController :one
+-- Leaving an account also leaves its group and its place on the map: both
+-- belong to the previous owner, not to the device.
 UPDATE devices
-SET controller_device_id = NULL
+SET controller_device_id = NULL, group_id = NULL, latitude = NULL, longitude = NULL
 FROM controller_devices
 WHERE devices.uuid = $1
   AND controller_devices.id = devices.controller_device_id
@@ -154,3 +156,11 @@ UPDATE devices
 SET group_id = $2
 WHERE uuid = $1
 RETURNING *;
+
+-- name: DetachDevicesFromController :many
+-- Used when a controller leaves an account: its sensors go with it, without
+-- the previous owner's group or map position.
+UPDATE devices
+SET controller_device_id = NULL, group_id = NULL, latitude = NULL, longitude = NULL
+WHERE controller_device_id = $1
+RETURNING id, device_uid;

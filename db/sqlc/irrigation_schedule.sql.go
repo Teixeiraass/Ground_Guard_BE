@@ -93,6 +93,27 @@ func (q *Queries) DeleteIrrigationSchedule(ctx context.Context, arg DeleteIrriga
 	return uuid, err
 }
 
+const deleteIrrigationSchedulesForController = `-- name: DeleteIrrigationSchedulesForController :exec
+DELETE FROM irrigation_schedules s
+WHERE s.controller_device_id = $1
+   OR s.device_id IN (SELECT d.id FROM devices d WHERE d.controller_device_id = $1)
+`
+
+func (q *Queries) DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, deleteIrrigationSchedulesForController, controllerDeviceID)
+	return err
+}
+
+const deleteIrrigationSchedulesForDevice = `-- name: DeleteIrrigationSchedulesForDevice :exec
+DELETE FROM irrigation_schedules
+WHERE device_id = $1
+`
+
+func (q *Queries) DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteIrrigationSchedulesForDevice, deviceID)
+	return err
+}
+
 const getIrrigationSchedule = `-- name: GetIrrigationSchedule :one
 SELECT id, uuid, device_id, user_id, name, enabled, start_time, duration_seconds, days_of_week, created_at, updated_at, controller_device_id, irrigation_mode, moisture_threshold, last_triggered_at, lead_notified_at, group_id
 FROM irrigation_schedules
@@ -131,11 +152,17 @@ func (q *Queries) GetIrrigationSchedule(ctx context.Context, arg GetIrrigationSc
 }
 
 const listEnabledIrrigationSchedules = `-- name: ListEnabledIrrigationSchedules :many
-SELECT id, uuid, device_id, user_id, name, enabled, start_time, duration_seconds, days_of_week, created_at, updated_at, controller_device_id, irrigation_mode, moisture_threshold, last_triggered_at, lead_notified_at, group_id
-FROM irrigation_schedules
-WHERE enabled = true
+SELECT s.id, s.uuid, s.device_id, s.user_id, s.name, s.enabled, s.start_time, s.duration_seconds, s.days_of_week, s.created_at, s.updated_at, s.controller_device_id, s.irrigation_mode, s.moisture_threshold, s.last_triggered_at, s.lead_notified_at, s.group_id
+FROM irrigation_schedules s
+JOIN users u ON u.id = s.user_id AND u.status = 'ACTIVE'
+JOIN devices d ON d.id = s.device_id
+JOIN controller_devices c ON c.id = d.controller_device_id AND c.user_id = s.user_id
+WHERE s.enabled = true
 `
 
+// Only schedules whose author is still an active user AND still owns the
+// device. A schedule left behind by a previous owner (or by a banned or
+// deleted account) must never water someone else's garden.
 func (q *Queries) ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error) {
 	rows, err := q.db.QueryContext(ctx, listEnabledIrrigationSchedules)
 	if err != nil {

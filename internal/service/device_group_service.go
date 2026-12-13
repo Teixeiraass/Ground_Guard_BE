@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
@@ -135,7 +134,7 @@ func (s *deviceGroupService) CreateGroupSchedule(ctx context.Context, userID int
 		return nil, err
 	}
 	if len(devices) == 0 {
-		return nil, errors.New("group has no devices")
+		return nil, ErrGroupHasNoDevices
 	}
 
 	schedules := make([]db.IrrigationSchedule, 0, len(devices))

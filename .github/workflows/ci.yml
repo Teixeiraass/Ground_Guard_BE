@@ -1,15 +1,49 @@
-name: ci-test
+name: ci
 
 on:
   push:
-    branches: [ "main" , "develop"]
+    branches: ["main", "develop"]
   pull_request:
-    branches: [ "main", "develop"]
+    branches: ["main", "develop"]
+
+permissions:
+  contents: read
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-  build:
-    name: Build
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l . | grep -v '^docs/' || true)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: go vet
+        run: |
+          go vet ./...
+          go vet -tags e2e ./e2e/...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  test:
+    name: Test
     runs-on: ubuntu-latest
 
     services:
@@ -18,7 +52,7 @@ jobs:
         env:
           POSTGRES_USER: root
           POSTGRES_PASSWORD: secret
-          POSTGRES_DB: ground_guard
+          POSTGRES_DB: ground_guard_test
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -27,32 +61,28 @@ jobs:
         ports:
           - 5433:5432
 
+    env:
+      TEST_DB: postgresql://root:secret@localhost:5433/ground_guard_test?sslmode=disable
+      DB_DRIVER: postgres
+      SERVER_ADDRESS: 0.0.0.0:8080
+      ACCESS_TOKEN_DURATION: 15m
+      REFRESH_TOKEN_DURATION: 168h
+
     steps:
+      - uses: actions/checkout@v4
 
-    - name: Set up Go
-      uses: actions/setup-go@v4
-      with:
-        go-version: '^1.25.5'
-      id: go
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - name: Install golang-migrate
+        run: |
+          curl -L https://github.com/golang-migrate/migrate/releases/download/v4.17.0/migrate.linux-amd64.tar.gz | tar xvz
+          sudo mv migrate /usr/local/bin/migrate
 
-    - name: Install golang-migrate
-      run: |
-        curl -L https://github.com/golang-migrate/migrate/releases/download/v4.17.0/migrate.linux-amd64.tar.gz | tar xvz
-        sudo mv migrate /usr/local/bin/migrate
-        which migrate
+      # A throwaway key per run: no fixed token key ever lives in the repo.
+      - name: Generate token key
+        run: echo "TOKEN_SYMMETRIC_KEY=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
 
-    - name: Run migrations
-      run: make migrateup
-
-    - name: Test
-      run: make test
-      env:
-        DB_DRIVER: postgres
-        DB_SOURCE: postgresql://root:secret@localhost:5433/ground_guard?sslmode=disable
-        SERVER_ADDRESS: 0.0.0.0:8080
-        TOKEN_SYMMETRIC_KEY: 12345678901234567890123456789012
-        ACCESS_TOKEN_DURATION: 15m
-        REFRESH_TOKEN_DURATION: 168h
+      - name: Test
+        run: make test-ci

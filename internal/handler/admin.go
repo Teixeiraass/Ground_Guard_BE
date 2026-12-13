@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -81,7 +82,7 @@ func (server *Server) BanUser(ctx *gin.Context) {
 
 	user, err := server.UserService.BanUser(ctx, userUUID, req.Reason)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
@@ -121,7 +122,7 @@ func (server *Server) UnbanUser(ctx *gin.Context) {
 
 	user, err := server.UserService.UnbanUser(ctx, userUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}

@@ -16,5 +16,12 @@ FROM push_tokens
 WHERE user_id = $1;
 
 -- name: DeletePushToken :exec
+-- Internal cleanup only (the push provider reported the token as dead).
 DELETE FROM push_tokens
 WHERE token = $1;
+
+-- name: DeletePushTokenForUser :exec
+-- What a client may ask for: only its own registration. Knowing someone
+-- else's token is not enough to silence their notifications.
+DELETE FROM push_tokens
+WHERE token = $1 AND user_id = $2;

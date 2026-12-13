@@ -121,12 +121,16 @@ func (q *Queries) ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]D
 }
 
 const listDevicesByGroupID = `-- name: ListDevicesByGroupID :many
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
-FROM devices
-WHERE group_id = $1
-ORDER BY name
+SELECT d.id, d.uuid, d.device_uid, d.name, d.last_update, d.last_seen, d.status, d.created_at, d.qr_token, d.qr_code_file, d.is_online, d.is_irrigating, d.soil_moisture, d.controller_device_id, d.group_id, d.soil_sensor_ok, d.soil_raw, d.wifi_rssi, d.latitude, d.longitude
+FROM devices d
+JOIN device_groups g ON g.id = d.group_id
+JOIN controller_devices c ON c.id = d.controller_device_id
+WHERE d.group_id = $1 AND c.user_id = g.user_id
+ORDER BY d.name
 `
 
+// Only devices the group's owner still owns: a sensor that moved to another
+// account must not keep showing its readings (or taking commands) here.
 func (q *Queries) ListDevicesByGroupID(ctx context.Context, groupID sql.NullInt64) ([]Device, error) {
 	rows, err := q.db.QueryContext(ctx, listDevicesByGroupID, groupID)
 	if err != nil {

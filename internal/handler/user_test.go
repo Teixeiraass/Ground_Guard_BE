@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +52,8 @@ func EqCreateUserParams(arg db.CreateUserParams, password string) gomock.Matcher
 
 func TestCreateUserAPI(t *testing.T) {
 	user, password := randomUser(t)
+	// Body of a successful signup, compared with the "email in use" one.
+	var signupAnswer string
 
 	testCases := []struct {
 		name          string
@@ -86,7 +88,9 @@ func TestCreateUserAPI(t *testing.T) {
 			},
 			checkResponse: func(recorder *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusCreated, recorder.Code)
-				requireBodyMatchUser(t, recorder.Body, user)
+				signupAnswer = recorder.Body.String()
+				require.Contains(t, signupAnswer, `"message"`)
+				require.NotContains(t, signupAnswer, user.Email, "the answer carries no account data")
 			},
 		},
 		{
@@ -108,7 +112,9 @@ func TestCreateUserAPI(t *testing.T) {
 			},
 		},
 		{
-			name: "DuplicateUsername",
+			// The signup form must not reveal which emails have accounts:
+			// an address already in use gets the very same answer.
+			name: "EmailAlreadyRegisteredAnswersLikeASuccess",
 			body: gin.H{
 				"username":  user.Username,
 				"password":  password,
@@ -119,10 +125,12 @@ func TestCreateUserAPI(t *testing.T) {
 				store.EXPECT().
 					CreateUser(gomock.Any(), gomock.Any()).
 					Times(1).
-					Return(db.User{}, &pq.Error{Code: "23505"})
+					Return(db.User{}, &pq.Error{Code: "23505", Constraint: "users_email_key"})
 			},
 			checkResponse: func(recorder *httptest.ResponseRecorder) {
-				require.Equal(t, http.StatusForbidden, recorder.Code)
+				require.Equal(t, http.StatusCreated, recorder.Code)
+				require.NotEmpty(t, signupAnswer)
+				require.Equal(t, signupAnswer, recorder.Body.String(), "byte for byte the same as a new account")
 			},
 		},
 		{
@@ -157,6 +165,40 @@ func TestCreateUserAPI(t *testing.T) {
 			},
 			checkResponse: func(recorder *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, recorder.Code)
+				require.Contains(t, recorder.Body.String(), `"code":"invalid_password"`)
+			},
+		},
+		{
+			// 7 characters: one short of the minimum.
+			name: "PasswordJustBelowTheMinimum",
+			body: gin.H{
+				"username":  user.Username,
+				"password":  "abcdefg",
+				"full_name": user.FullName,
+				"email":     user.Email,
+			},
+			buildStubs: func(store *mockdb.MockStore) {
+				store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusBadRequest, recorder.Code)
+			},
+		},
+		{
+			// bcrypt would silently ignore everything past byte 72.
+			name: "TooLongPassword",
+			body: gin.H{
+				"username":  user.Username,
+				"password":  strings.Repeat("a", 73),
+				"full_name": user.FullName,
+				"email":     user.Email,
+			},
+			buildStubs: func(store *mockdb.MockStore) {
+				store.EXPECT().CreateUser(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusBadRequest, recorder.Code)
+				require.Contains(t, recorder.Body.String(), `"code":"invalid_password"`)
 			},
 		},
 	}
@@ -188,7 +230,7 @@ func TestCreateUserAPI(t *testing.T) {
 }
 
 func randomUser(t *testing.T) (user db.User, password string) {
-	password = util.RandomString(6)
+	password = util.RandomString(12)
 	hashedPassword, err := util.HashPassword(password)
 	require.NoError(t, err)
 
@@ -215,6 +257,7 @@ func TestUpdateUserNameUsesTokenUUID(t *testing.T) {
 
 	store := mockdb.NewMockStore(ctrl)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	store.EXPECT().
 		UpdateUserName(gomock.Any(), db.UpdateUserNameParams{Uuid: user.Uuid, FullName: newName}).
 		Times(1).
@@ -251,7 +294,9 @@ func TestChangePasswordAPI(t *testing.T) {
 			body: gin.H{"current_password": password, "new_password": "new-password-123"},
 			buildStubs: func(store *mockdb.MockStore) {
 				store.EXPECT().GetUser(gomock.Any(), user.Uuid).AnyTimes().Return(user, nil)
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 				store.EXPECT().UpdateUserPassword(gomock.Any(), gomock.Any()).Return(user, nil)
+				store.EXPECT().BlockOtherSessionsForUser(gomock.Any(), gomock.Any()).Return(nil)
 			},
 			checkResponse: func(recorder *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusNoContent, recorder.Code)
@@ -262,6 +307,7 @@ func TestChangePasswordAPI(t *testing.T) {
 			body: gin.H{"current_password": "senha-errada", "new_password": "new-password-123"},
 			buildStubs: func(store *mockdb.MockStore) {
 				store.EXPECT().GetUser(gomock.Any(), user.Uuid).AnyTimes().Return(user, nil)
+				store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			},
 			checkResponse: func(recorder *httptest.ResponseRecorder) {
 				require.Equal(t, http.StatusBadRequest, recorder.Code)
@@ -294,18 +340,4 @@ func TestChangePasswordAPI(t *testing.T) {
 			tc.checkResponse(recorder)
 		})
 	}
-}
-
-func requireBodyMatchUser(t *testing.T, body *bytes.Buffer, user db.User) {
-	data, err := io.ReadAll(body)
-	require.NoError(t, err)
-
-	var gotUser db.User
-	err = json.Unmarshal(data, &gotUser)
-
-	require.NoError(t, err)
-	require.Equal(t, user.Username, gotUser.Username)
-	require.Equal(t, user.FullName, gotUser.FullName)
-	require.Equal(t, user.Email, gotUser.Email)
-	require.Empty(t, gotUser.HashedPassword)
 }

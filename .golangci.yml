@@ -1,0 +1,76 @@
+# golangci-lint v2. The default set plus the checks that catch real bugs in
+# a web API: unchecked errors, context misuse, SQL rows left open, weak
+# crypto and unsafe conversions.
+version: "2"
+
+run:
+  build-tags:
+    - e2e
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+  settings:
+    errcheck:
+      # Closing something we only read from, or removing a temp file on an
+      # error path, has no failure worth handling. Everything else must be
+      # checked.
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (net.Conn).Close
+        - (*net/smtp.Client).Close
+        - (*github.com/gorilla/websocket.Conn).Close
+        - os.Remove
+        # Only fails when called with no key.
+        - github.com/spf13/viper.BindEnv
+    errorlint:
+      # err == sql.ErrNoRows style comparisons are being migrated to
+      # errors.Is; type assertions on errors must use errors.As.
+      comparison: true
+      asserts: true
+    gosec:
+      excludes:
+        - G104 # unchecked errors are errcheck's job
+        - G115 # integer conversions between sized ints, validated at the edges
+  exclusions:
+    generated: strict
+    paths:
+      - db/sqlc
+      - db/mock
+      - mqtt/mock
+      - docs
+    rules:
+      # Test-fixture generators (random names, emails, images). Nothing in
+      # this file produces a secret; credentials use crypto/rand.
+      - path: util/random\.go
+        linters:
+          - gosec
+        text: G404
+      # Tests may ignore errors from fixtures and use fixed credentials.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - noctx
+          - unparam
+
+issues:
+  # Show everything: a capped report hides the next batch until this one is fixed.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    paths:
+      - docs

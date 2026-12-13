@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -13,10 +15,10 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/mqtt"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
+	"github.com/Teixeiraass/ground_guard_be/mqtt/dynsec"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/publisher"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 var (
@@ -32,7 +34,9 @@ type ControllerDeviceService interface {
 	GetControllerDevice(ctx context.Context, controllerDeviceUUID uuid.UUID, userID int64) (*db.ControllerDevice, error)
 	ListControllerDevices(ctx context.Context, userID int64, limit int32, offset int32) ([]db.ControllerDevice, error)
 	GetControllerDeviceByUID(ctx context.Context, uid string) (*db.ControllerDevice, error)
-	ClaimControllerDeviceByUID(ctx context.Context, uid string, userID int64) (*db.ControllerDevice, *dto.ControllerDeviceConfigurationResponse, error)
+	// mqttPassword is the broker secret the controller generated and handed
+	// to the app over BLE; empty keeps the current one.
+	ClaimControllerDeviceByUID(ctx context.Context, uid string, userID int64, req dto.ClaimControllerDeviceRequest) (*db.ControllerDevice, *dto.ControllerDeviceConfigurationResponse, error)
 	TriggerControllerDevicePairing(ctx context.Context, uid string, userID int64) (*db.ControllerDevice, error)
 	UnlinkControllerDeviceFromUser(ctx context.Context, controllerDeviceUUID uuid.UUID, userID int64) (*db.ControllerDevice, error)
 	UpdateNameControllerDevice(ctx context.Context, controllerDeviceUUID uuid.UUID, name string, userID int64) (*db.ControllerDevice, error)
@@ -41,14 +45,25 @@ type ControllerDeviceService interface {
 type controllerDeviceService struct {
 	store      db.Store
 	mqttClient client.Client
+	creds      dynsec.CredentialManager
 }
 
 func NewControllerDeviceService(store db.Store, mqttClients ...client.Client) ControllerDeviceService {
-	var mqttClient client.Client = client.NewNoopClient()
+	mqttClient := client.NewNoopClient()
 	if len(mqttClients) > 0 && mqttClients[0] != nil {
 		mqttClient = mqttClients[0]
 	}
-	return &controllerDeviceService{store: store, mqttClient: mqttClient}
+	return NewControllerDeviceServiceWithCredentials(store, mqttClient, dynsec.NewManager(mqttClient))
+}
+
+func NewControllerDeviceServiceWithCredentials(store db.Store, mqttClient client.Client, creds dynsec.CredentialManager) ControllerDeviceService {
+	if mqttClient == nil {
+		mqttClient = client.NewNoopClient()
+	}
+	if creds == nil {
+		creds = dynsec.Noop{}
+	}
+	return &controllerDeviceService{store: store, mqttClient: mqttClient, creds: creds}
 }
 
 func (s *controllerDeviceService) createControllerDevice(ctx context.Context, req dto.CreateControllerDeviceRequest, userID sql.NullInt64) (*db.ControllerDevice, error) {
@@ -68,8 +83,8 @@ func (s *controllerDeviceService) createControllerDevice(ctx context.Context, re
 
 	controllerDevice, err := s.store.CreateControllerDevice(ctx, arg)
 	if err != nil {
-		if pqErr, ok := err.(*pq.Error); ok && pqErr.Code.Name() == "unique_violation" {
-			return nil, errors.New("unique_violation")
+		if _, unique := util.UniqueViolation(err); unique {
+			return nil, ErrAlreadyExists
 		}
 		return nil, err
 	}
@@ -98,6 +113,55 @@ func (s *controllerDeviceService) RegisterControllerDevice(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	if req.ClaimHash != "" && !claimHashPattern.MatchString(req.ClaimHash) {
+		return nil, ErrInvalidClaimHash
+	}
+	if err := ensureUIDNotSensor(ctx, s.store, uid); err != nil {
+		return nil, err
+	}
+	controllerDevice, err := s.registerControllerDevice(ctx, uid, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.recordClaimHash(ctx, *controllerDevice, req.ClaimHash)
+}
+
+// recordClaimHash stores the controller's proof-of-possession hash. The
+// first one wins: this route is unauthenticated, so a later, different hash
+// is refused rather than trusted. Only the owner can clear it.
+func (s *controllerDeviceService) recordClaimHash(ctx context.Context, controllerDevice db.ControllerDevice, claimHash string) (*db.ControllerDevice, error) {
+	if claimHash == "" {
+		return &controllerDevice, nil
+	}
+	if controllerDevice.ClaimHash.Valid {
+		if subtle.ConstantTimeCompare([]byte(controllerDevice.ClaimHash.String), []byte(claimHash)) != 1 {
+			return nil, ErrControllerClaimHashConflict
+		}
+		return &controllerDevice, nil
+	}
+
+	updated, err := s.store.SetControllerDeviceClaimHashIfAbsent(ctx, db.SetControllerDeviceClaimHashIfAbsentParams{
+		ID:        controllerDevice.ID,
+		ClaimHash: sql.NullString{String: claimHash, Valid: true},
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Someone registered a hash between our read and write.
+		current, getErr := s.store.GetControllerDeviceByUID(ctx, controllerDevice.ControllerDeviceUid)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if !current.ClaimHash.Valid || subtle.ConstantTimeCompare([]byte(current.ClaimHash.String), []byte(claimHash)) != 1 {
+			return nil, ErrControllerClaimHashConflict
+		}
+		return &current, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func (s *controllerDeviceService) registerControllerDevice(ctx context.Context, uid string, req dto.RegisterControllerDeviceRequest) (*db.ControllerDevice, error) {
 	existing, err := s.store.GetControllerDeviceByUID(ctx, uid)
 	if err == nil {
 		// This endpoint is unauthenticated, so it may only set the version
@@ -118,7 +182,7 @@ func (s *controllerDeviceService) RegisterControllerDevice(ctx context.Context, 
 		}
 		return &updated, nil
 	}
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		name := req.Name
 		if name == "" {
 			name = fmt.Sprintf("ground_guard_%s", uid)
@@ -129,7 +193,7 @@ func (s *controllerDeviceService) RegisterControllerDevice(ctx context.Context, 
 			FirmwareVersion: req.FirmwareVersion,
 			FirmwareBuild:   req.FirmwareBuild,
 		}, sql.NullInt64{})
-		if createErr != nil && createErr.Error() == "unique_violation" {
+		if errors.Is(createErr, ErrAlreadyExists) {
 			existing, getErr := s.store.GetControllerDeviceByUID(ctx, uid)
 			if getErr != nil {
 				return nil, getErr
@@ -148,7 +212,7 @@ func (s *controllerDeviceService) GetControllerDevice(ctx context.Context, devic
 	}
 
 	if controllerDevice.UserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to authenticated user")
+		return nil, ErrDeviceNotOwned
 	}
 
 	return &controllerDevice, nil
@@ -179,31 +243,46 @@ func (s *controllerDeviceService) GetControllerDeviceByUID(ctx context.Context, 
 	return &controllerDevice, nil
 }
 
-func (s *controllerDeviceService) ClaimControllerDeviceByUID(ctx context.Context, uid string, userID int64) (*db.ControllerDevice, *dto.ControllerDeviceConfigurationResponse, error) {
+// ClaimControllerDeviceByUID links a controller to the user. Knowing the UID
+// is not enough: the caller must present the claim token the controller
+// handed over BLE (proof of standing next to it) and the broker password it
+// generated. Everything is verified before anything is changed.
+func (s *controllerDeviceService) ClaimControllerDeviceByUID(ctx context.Context, uid string, userID int64, req dto.ClaimControllerDeviceRequest) (*db.ControllerDevice, *dto.ControllerDeviceConfigurationResponse, error) {
 	normalizedUID, err := normalizeControllerDeviceUID(uid)
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := validateMqttPassword(req.MqttPassword); err != nil {
+		return nil, nil, err
+	}
+
+	existing, err := s.store.GetControllerDeviceByUID(ctx, normalizedUID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if existing.UserID.Valid && existing.UserID.Int64 != userID {
+		return nil, nil, ErrControllerDeviceConflict
+	}
+	if err := verifyClaimToken(existing, req.ClaimToken); err != nil {
+		return nil, nil, err
+	}
+
 	controllerDevice, err := s.store.ClaimControllerDeviceByUID(ctx, db.ClaimControllerDeviceByUIDParams{
 		ControllerDeviceUid: normalizedUID,
 		UserID:              sql.NullInt64{Int64: userID, Valid: true},
 	})
 	if err != nil {
-		if err == sql.ErrNoRows {
-			existing, getErr := s.store.GetControllerDeviceByUID(ctx, normalizedUID)
-			if getErr == sql.ErrNoRows {
-				return nil, nil, getErr
-			}
-			if getErr != nil {
-				return nil, nil, getErr
-			}
-			if existing.UserID.Valid && existing.UserID.Int64 != userID {
-				return nil, nil, ErrControllerDeviceConflict
-			}
-			controllerDevice = existing
-		} else {
-			return nil, nil, err
+		if errors.Is(err, sql.ErrNoRows) {
+			// Claimed by someone else between the check and the update.
+			return nil, nil, ErrControllerDeviceConflict
 		}
+		return nil, nil, err
+	}
+
+	// Done before the configuration command: the controller can't receive
+	// anything until it can log in to the broker.
+	if err := setMqttCredentials(ctx, s.store, s.creds, controllerDevice.ControllerDeviceUid, req.MqttPassword); err != nil {
+		return nil, nil, err
 	}
 
 	configuration, err := s.ensureControllerConfiguration(ctx, controllerDevice)
@@ -213,6 +292,11 @@ func (s *controllerDeviceService) ClaimControllerDeviceByUID(ctx context.Context
 	return &controllerDevice, configuration, nil
 }
 
+// TriggerControllerDevicePairing lets the owner (and only the owner) put
+// the controller back in BLE pairing mode. It also forgets the stored claim
+// proof, so a controller whose memory was wiped (and so generated a new
+// claim token) can register it again; nobody else can claim it meanwhile,
+// because it stays linked to its owner.
 func (s *controllerDeviceService) TriggerControllerDevicePairing(ctx context.Context, uid string, userID int64) (*db.ControllerDevice, error) {
 	normalizedUID, err := normalizeControllerDeviceUID(uid)
 	if err != nil {
@@ -222,20 +306,24 @@ func (s *controllerDeviceService) TriggerControllerDevicePairing(ctx context.Con
 	if err != nil {
 		return nil, err
 	}
-	if controllerDevice.UserID.Valid && controllerDevice.UserID.Int64 != userID {
+	if !controllerDevice.UserID.Valid || controllerDevice.UserID.Int64 != userID {
 		return nil, ErrControllerDeviceConflict
 	}
 
-	if _, noop := s.mqttClient.(*client.NoopClient); noop {
-		return nil, errors.New("mqtt client is disabled")
+	if err := s.store.ClearControllerDeviceClaimHash(ctx, controllerDevice.ID); err != nil {
+		return nil, err
 	}
 
-	payload, err := mqtt.NewPairingStartCommand(uuid.New().String())
-	if err != nil {
-		return nil, err
-	}
-	if err := publisher.PublishCommand(s.mqttClient, controllerDevice.ControllerDeviceUid, payload); err != nil {
-		return nil, err
+	// Best effort: a controller that lost its broker credentials can't be
+	// reached over MQTT, and opens its pairing window by itself.
+	if _, noop := s.mqttClient.(*client.NoopClient); !noop {
+		payload, err := mqtt.NewPairingStartCommand(uuid.New().String())
+		if err != nil {
+			return nil, err
+		}
+		if err := publisher.PublishCommand(s.mqttClient, controllerDevice.ControllerDeviceUid, payload); err != nil {
+			log.Printf("pairing start not delivered to controller %s: %v", controllerDevice.ControllerDeviceUid, err)
+		}
 	}
 
 	return &controllerDevice, nil
@@ -243,7 +331,7 @@ func (s *controllerDeviceService) TriggerControllerDevicePairing(ctx context.Con
 
 func (s *controllerDeviceService) ensureControllerConfiguration(ctx context.Context, controllerDevice db.ControllerDevice) (*dto.ControllerDeviceConfigurationResponse, error) {
 	command, err := s.store.GetLatestControllerDeviceConfigurationCommand(ctx, controllerDevice.ID)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if err == nil && command.Status != "FAILED" {
@@ -304,19 +392,38 @@ func (s *controllerDeviceService) ensureControllerConfiguration(ctx context.Cont
 	return &dto.ControllerDeviceConfigurationResponse{Status: command.Status, CommandID: command.Uuid}, nil
 }
 
+// UnlinkControllerDeviceFromUser removes the controller from the account and
+// everything the account had attached to it: its sensors are detached (with
+// their groups and map positions), the schedules are deleted and the broker
+// accounts are revoked. The next owner starts from a clean device and the
+// previous one keeps no way to reach it.
 func (s *controllerDeviceService) UnlinkControllerDeviceFromUser(ctx context.Context, deviceUUID uuid.UUID, userID int64) (*db.ControllerDevice, error) {
-	arg := db.UnlinkControllerDeviceFromUserParams{
-		Uuid: deviceUUID,
-		UserID: sql.NullInt64{
-			Int64: userID,
-			Valid: true,
-		},
-	}
-
-	controllerDevice, err := s.store.UnlinkControllerDeviceFromUser(ctx, arg)
+	controllerDevice, err := s.store.UnlinkControllerDeviceFromUser(ctx, db.UnlinkControllerDeviceFromUserParams{
+		Uuid:   deviceUUID,
+		UserID: sql.NullInt64{Int64: userID, Valid: true},
+	})
 	if err != nil {
 		return nil, err
 	}
+
+	// Schedules first: the query finds them through the sensors that are
+	// still attached at this point.
+	if err := s.store.DeleteIrrigationSchedulesForController(ctx, sql.NullInt64{Int64: controllerDevice.ID, Valid: true}); err != nil {
+		return nil, err
+	}
+	sensors, err := s.store.DetachDevicesFromController(ctx, sql.NullInt64{Int64: controllerDevice.ID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, sensor := range sensors {
+		if err := revokeMqttCredentials(ctx, s.store, s.creds, sensor.DeviceUid); err != nil {
+			log.Printf("could not revoke broker account of sensor %s: %v", sensor.DeviceUid, err)
+		}
+	}
+	if err := revokeMqttCredentials(ctx, s.store, s.creds, controllerDevice.ControllerDeviceUid); err != nil {
+		log.Printf("could not revoke broker account of controller %s: %v", controllerDevice.ControllerDeviceUid, err)
+	}
+
 	return &controllerDevice, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -68,19 +69,23 @@ type DeviceStatePayload struct {
 func (s *TelemetrySubscriber) retryControllerConfiguration(ctx context.Context, deviceUID string) error {
 	controller, err := s.store.GetControllerDeviceByUID(ctx, deviceUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		return err
 	}
 	command, err := s.store.GetLatestControllerDeviceConfigurationCommand(ctx, controller.ID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if command.Status != "PENDING" {
+	// SENT without an ack is re-sent too: a controller can only log in to the
+	// broker after its owner's claim registered its credentials, so it is
+	// never subscribed when the claim first publishes the command. The
+	// command is idempotent and stops once the controller acks SUCCESS.
+	if command.Status != "PENDING" && command.Status != "SENT" {
 		return nil
 	}
 
@@ -285,13 +290,13 @@ func (s *TelemetrySubscriber) HandleEvent(ctx context.Context, topic string, pay
 		})
 		return err
 	}
-	if controllerErr != sql.ErrNoRows {
+	if !errors.Is(controllerErr, sql.ErrNoRows) {
 		return controllerErr
 	}
 
 	command, err := s.store.GetIrrigationCommand(ctx, commandUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("command not found")
 		}
 		return err
@@ -451,7 +456,7 @@ func (s *TelemetrySubscriber) HandleState(ctx context.Context, topic string, pay
 			deviceUID, status, isOnline, controller.UserID.Int64)
 		return nil
 	}
-	if controllerErr != sql.ErrNoRows {
+	if !errors.Is(controllerErr, sql.ErrNoRows) {
 		return controllerErr
 	}
 
@@ -541,7 +546,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 			deviceUID, status, telemetry.IPAddress, telemetry.WifiSSID, controller.UserID.Int64)
 		return nil
 	}
-	if controllerErr != sql.ErrNoRows {
+	if !errors.Is(controllerErr, sql.ErrNoRows) {
 		return fmt.Errorf("find controller device by uid: %w", controllerErr)
 	}
 
@@ -564,7 +569,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 		latestHistory, err := s.store.GetLatestDeviceSensorHistory(ctx, device.ID)
 		shouldInsertHistory := false
 		if err != nil {
-			if err == sql.ErrNoRows {
+			if errors.Is(err, sql.ErrNoRows) {
 				shouldInsertHistory = true
 			} else {
 				return fmt.Errorf("failed to get latest sensor history: %w", err)

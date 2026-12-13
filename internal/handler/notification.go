@@ -174,7 +174,8 @@ func (server *Server) RegisterPushToken(ctx *gin.Context) {
 // @Failure      500 {object} map[string]interface{} "Internal Server Error"
 // @Router       /push-tokens/{token} [delete]
 func (server *Server) DeletePushToken(ctx *gin.Context) {
-	if err := server.NotificationService.DeletePushToken(ctx, ctx.Param("token")); err != nil {
+	payload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	if err := server.NotificationService.DeletePushToken(ctx, payload.UserID, ctx.Param("token")); err != nil {
 		serverError(ctx, err)
 		return
 	}

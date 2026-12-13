@@ -33,16 +33,16 @@ type SoilHealthSummary struct {
 }
 
 type SensorHealthResponse struct {
-	Uuid            uuid.UUID  `json:"uuid"`
-	Name            string     `json:"name"`
-	State           string     `json:"state"`
-	SoilMoisture    *int32     `json:"soil_moisture"`
-	IdealMin        int32      `json:"ideal_min"`
-	IdealMax        int32      `json:"ideal_max"`
-	TimeInRange24h  *int       `json:"time_in_range_24h"`
-	Readings24h     int        `json:"readings_24h"`
-	Score           *int       `json:"score"`
-	LastSeen        *time.Time `json:"last_seen"`
+	Uuid           uuid.UUID  `json:"uuid"`
+	Name           string     `json:"name"`
+	State          string     `json:"state"`
+	SoilMoisture   *int32     `json:"soil_moisture"`
+	IdealMin       int32      `json:"ideal_min"`
+	IdealMax       int32      `json:"ideal_max"`
+	TimeInRange24h *int       `json:"time_in_range_24h"`
+	Readings24h    int        `json:"readings_24h"`
+	Score          *int       `json:"score"`
+	LastSeen       *time.Time `json:"last_seen"`
 }
 
 type SoilHealthResponse struct {

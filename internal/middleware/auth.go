@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,16 +46,37 @@ func Auth(tokenMaker token.Maker, store db.Store) gin.HandlerFunc {
 			return
 		}
 
-		accessToken := fields[1]
-		payload, err := tokenMaker.VerifyToken(accessToken)
+		// Only access tokens open routes. A refresh token is longer lived
+		// and must never work as a bearer.
+		payload, err := tokenMaker.VerifyToken(fields[1], token.TypeAccess)
 		if err != nil {
 			ctx.AbortWithStatusJSON(http.StatusUnauthorized, errorResponse(err))
 			return
 		}
 
-		user, err := store.GetUser(context.Background(), payload.UserUUID)
+		// The token is only as alive as its session: logout, a password
+		// change elsewhere or a detected token theft block the session and
+		// this token stops working at once, not when it expires.
+		session, err := store.GetSession(ctx.Request.Context(), payload.SessionID)
+		if err != nil || session.IsBlocked {
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				abortUnavailable(ctx)
+				return
+			}
+			ctx.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "session expired, please log in again",
+				"code":  "TOKEN_REVOKED",
+			})
+			return
+		}
+
+		user, err := store.GetUser(ctx.Request.Context(), payload.UserUUID)
 		if err != nil {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, errorResponse(err))
+			if !errors.Is(err, sql.ErrNoRows) {
+				abortUnavailable(ctx)
+				return
+			}
+			ctx.AbortWithStatusJSON(http.StatusUnauthorized, errorResponse(errors.New("unauthorized")))
 			return
 		}
 
@@ -115,6 +136,12 @@ func RequireAdmin() gin.HandlerFunc {
 
 		ctx.Next()
 	}
+}
+
+// abortUnavailable answers a failed lookup without echoing the database
+// error, which can carry host names and driver details.
+func abortUnavailable(ctx *gin.Context) {
+	ctx.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "service temporarily unavailable"})
 }
 
 func errorResponse(err error) gin.H {

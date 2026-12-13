@@ -153,3 +153,31 @@ func TestRetryPendingControllerConfiguration(t *testing.T) {
 	sub := subscriber.NewTelemetrySubscriber(mqttClient, store, nil)
 	require.NoError(t, sub.RetryPendingControllerConfiguration(context.Background(), controller.ControllerDeviceUid))
 }
+
+// With per-device broker credentials the controller logs in only after the
+// claim that first published the command, so an unacked SENT command must be
+// re-sent; an acked one must not.
+func TestRetryControllerConfigurationByStatus(t *testing.T) {
+	for status, wantPublish := range map[string]bool{"SENT": true, "SUCCESS": false, "FAILED": false} {
+		t.Run(status, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			store := mockdb.NewMockStore(ctrl)
+			mqttClient := mockmqtt.NewMockClient(ctrl)
+			controller := db.ControllerDevice{ID: 12, Uuid: uuid.New(), ControllerDeviceUid: "246F28F074DC"}
+			command := db.ControllerDeviceConfigurationCommand{
+				Uuid: uuid.New(), ControllerDeviceID: 12, Action: mqtt.ConfigureControllerAction,
+				Timezone: "America/Sao_Paulo", Status: status,
+			}
+			store.EXPECT().GetControllerDeviceByUID(gomock.Any(), "246F28F074DC").Return(controller, nil)
+			store.EXPECT().GetLatestControllerDeviceConfigurationCommand(gomock.Any(), int64(12)).Return(command, nil)
+			if wantPublish {
+				mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
+				mqttClient.EXPECT().Publish("ground-guard/devices/246F28F074DC/commands", gomock.Any()).Return(nil)
+				store.EXPECT().MarkControllerDeviceConfigurationAttempt(gomock.Any(), gomock.Any()).Return(command, nil)
+			}
+
+			sub := subscriber.NewTelemetrySubscriber(mqttClient, store, nil)
+			require.NoError(t, sub.RetryPendingControllerConfiguration(context.Background(), "246F28F074DC"))
+		})
+	}
+}

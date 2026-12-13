@@ -207,7 +207,7 @@ func TestProcessUpcomingIrrigationNotificationsFiresWithinLeadWindow(t *testing.
 		Enabled:         true,
 		StartTime:       time.Date(0, 1, 1, scheduledAt.Hour(), scheduledAt.Minute(), 0, 0, time.UTC),
 		DurationSeconds: 60,
-		DaysOfWeek:      weekdayList(now.Weekday()),
+		DaysOfWeek:      weekdayList(scheduledAt.Weekday()),
 	}
 
 	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
@@ -245,7 +245,7 @@ func TestProcessUpcomingIrrigationNotificationsSkipsAlreadyNotifiedToday(t *test
 		Enabled:         true,
 		StartTime:       time.Date(0, 1, 1, scheduledAt.Hour(), scheduledAt.Minute(), 0, 0, time.UTC),
 		DurationSeconds: 60,
-		DaysOfWeek:      weekdayList(now.Weekday()),
+		DaysOfWeek:      weekdayList(scheduledAt.Weekday()),
 		LeadNotifiedAt:  sql.NullTime{Time: now, Valid: true},
 	}
 
@@ -272,7 +272,7 @@ func TestProcessUpcomingIrrigationNotificationsSkipsOutsideWindow(t *testing.T) 
 		Enabled:         true,
 		StartTime:       time.Date(0, 1, 1, scheduledAt.Hour(), scheduledAt.Minute(), 0, 0, time.UTC),
 		DurationSeconds: 60,
-		DaysOfWeek:      weekdayList(now.Weekday()),
+		DaysOfWeek:      weekdayList(scheduledAt.Weekday()),
 	}
 
 	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)

@@ -7,6 +7,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,8 +16,10 @@ type Querier interface {
 	AssignDeviceToGroup(ctx context.Context, arg AssignDeviceToGroupParams) (Device, error)
 	BanUser(ctx context.Context, arg BanUserParams) (User, error)
 	BlockAllSessionsForUser(ctx context.Context, userID int64) error
+	BlockOtherSessionsForUser(ctx context.Context, arg BlockOtherSessionsForUserParams) error
 	BlockSession(ctx context.Context, id uuid.UUID) error
 	ClaimControllerDeviceByUID(ctx context.Context, arg ClaimControllerDeviceByUIDParams) (ControllerDevice, error)
+	ClearControllerDeviceClaimHash(ctx context.Context, id int64) error
 	// Atomic: of two concurrent requests with the same token only one gets a row.
 	ConsumePasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	CountIrrigatingDevicesByController(ctx context.Context, controllerDeviceID sql.NullInt64) (int64, error)
@@ -31,6 +34,7 @@ type Querier interface {
 	CreateIrrigationPreferenceHistory(ctx context.Context, arg CreateIrrigationPreferenceHistoryParams) (IrrigationPreferencesHistory, error)
 	CreateIrrigationPreferences(ctx context.Context, arg CreateIrrigationPreferencesParams) (IrrigationPreference, error)
 	CreateIrrigationSchedule(ctx context.Context, arg CreateIrrigationScheduleParams) (IrrigationSchedule, error)
+	CreateMqttDeviceCredentialIfAbsent(ctx context.Context, arg CreateMqttDeviceCredentialIfAbsentParams) (MqttDeviceCredential, error)
 	CreateNotification(ctx context.Context, arg CreateNotificationParams) (Notification, error)
 	CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdentityParams) (OauthIdentity, error)
 	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error)
@@ -44,7 +48,17 @@ type Querier interface {
 	DeleteIrrigationPreference(ctx context.Context, argUuid uuid.UUID) error
 	DeleteIrrigationPreferenceByDeviceId(ctx context.Context, deviceID int64) error
 	DeleteIrrigationSchedule(ctx context.Context, arg DeleteIrrigationScheduleParams) (uuid.UUID, error)
+	DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
+	DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error
+	DeleteMqttDeviceCredential(ctx context.Context, deviceUid string) error
+	// Internal cleanup only (the push provider reported the token as dead).
 	DeletePushToken(ctx context.Context, token string) error
+	// What a client may ask for: only its own registration. Knowing someone
+	// else's token is not enough to silence their notifications.
+	DeletePushTokenForUser(ctx context.Context, arg DeletePushTokenForUserParams) error
+	// Used when a controller leaves an account: its sensors go with it, without
+	// the previous owner's group or map position.
+	DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error)
 	ExistsActiveIrrigationAction(ctx context.Context, deviceID int64) (bool, error)
 	ExistsPendingIrrigationCommand(ctx context.Context, deviceID int64) (bool, error)
 	FailStaleControllerOta(ctx context.Context, olderThan sql.NullTime) ([]ControllerDevice, error)
@@ -74,7 +88,10 @@ type Querier interface {
 	GetLatestControllerDeviceConfigurationCommand(ctx context.Context, controllerDeviceID int64) (ControllerDeviceConfigurationCommand, error)
 	GetLatestDeviceSensorHistory(ctx context.Context, deviceID int64) (DeviceSensorHistory, error)
 	GetLatestFirmwareRelease(ctx context.Context) (FirmwareRelease, error)
+	// Used to throttle reset emails per account.
+	GetLatestPasswordResetRequest(ctx context.Context, userID int64) (time.Time, error)
 	GetLegalDocument(ctx context.Context, argUuid uuid.UUID) (LegalDocument, error)
+	GetMqttDeviceCredential(ctx context.Context, deviceUid string) (MqttDeviceCredential, error)
 	GetOAuthIdentityByProviderAndSubject(ctx context.Context, arg GetOAuthIdentityByProviderAndSubjectParams) (OauthIdentity, error)
 	GetPendingControllerDeviceConfigurationCommands(ctx context.Context, attempts int32) ([]ControllerDeviceConfigurationCommand, error)
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)
@@ -99,8 +116,13 @@ type Querier interface {
 	ListDeviceSensorHistory(ctx context.Context, arg ListDeviceSensorHistoryParams) ([]DeviceSensorHistory, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
 	ListDevicesByControllerUUIDAndUserID(ctx context.Context, arg ListDevicesByControllerUUIDAndUserIDParams) ([]Device, error)
+	// Only devices the group's owner still owns: a sensor that moved to another
+	// account must not keep showing its readings (or taking commands) here.
 	ListDevicesByGroupID(ctx context.Context, groupID sql.NullInt64) ([]Device, error)
 	ListDevicesByUserID(ctx context.Context, arg ListDevicesByUserIDParams) ([]Device, error)
+	// Only schedules whose author is still an active user AND still owns the
+	// device. A schedule left behind by a previous owner (or by a banned or
+	// deleted account) must never water someone else's garden.
 	ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error)
 	ListFaqs(ctx context.Context, arg ListFaqsParams) ([]Faq, error)
 	ListFirmwareReleases(ctx context.Context, arg ListFirmwareReleasesParams) ([]FirmwareRelease, error)
@@ -127,7 +149,12 @@ type Querier interface {
 	MarkPasswordResetTokenUsed(ctx context.Context, id int64) error
 	MarkSupportMessagesRead(ctx context.Context, arg MarkSupportMessagesReadParams) error
 	MarkUserEmailVerified(ctx context.Context, argUuid uuid.UUID) (User, error)
+	// Atomic: of two concurrent refreshes with the same token only one gets a row.
+	RotateSession(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	SetControllerAutoUpdate(ctx context.Context, arg SetControllerAutoUpdateParams) (ControllerDevice, error)
+	// First hash wins (the controller registers it on its first connection);
+	// a different hash later never replaces it.
+	SetControllerDeviceClaimHashIfAbsent(ctx context.Context, arg SetControllerDeviceClaimHashIfAbsentParams) (ControllerDevice, error)
 	SetEmailVerificationToken(ctx context.Context, arg SetEmailVerificationTokenParams) (User, error)
 	SetIrrigationScheduleGroup(ctx context.Context, arg SetIrrigationScheduleGroupParams) error
 	SoftDeleteUser(ctx context.Context, argUuid uuid.UUID) (User, error)
@@ -135,6 +162,8 @@ type Querier interface {
 	UnbanUser(ctx context.Context, argUuid uuid.UUID) (User, error)
 	UnlinkControllerDeviceFromUser(ctx context.Context, arg UnlinkControllerDeviceFromUserParams) (ControllerDevice, error)
 	UnlinkDeviceFromControllerDevice(ctx context.Context, arg UnlinkDeviceFromControllerDeviceParams) (Device, error)
+	// Leaving an account also leaves its group and its place on the map: both
+	// belong to the previous owner, not to the device.
 	UnlinkDeviceFromUserController(ctx context.Context, arg UnlinkDeviceFromUserControllerParams) (Device, error)
 	UpdateControllerDeviceConfigurationStatus(ctx context.Context, arg UpdateControllerDeviceConfigurationStatusParams) (ControllerDeviceConfigurationCommand, error)
 	UpdateControllerDeviceFirmware(ctx context.Context, arg UpdateControllerDeviceFirmwareParams) (ControllerDevice, error)
@@ -161,6 +190,9 @@ type Querier interface {
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)
 	UpdateUserProfileImage(ctx context.Context, arg UpdateUserProfileImageParams) (User, error)
+	// Only replaces a credential of the same kind: a sensor's broker account can
+	// never be overwritten through the controller flow, nor the reverse.
+	UpsertMqttDeviceCredential(ctx context.Context, arg UpsertMqttDeviceCredentialParams) (MqttDeviceCredential, error)
 	UpsertNotificationPreference(ctx context.Context, arg UpsertNotificationPreferenceParams) (NotificationPreference, error)
 	UpsertPushToken(ctx context.Context, arg UpsertPushTokenParams) (PushToken, error)
 	VerifyUserEmailByToken(ctx context.Context, emailVerificationToken sql.NullString) (User, error)

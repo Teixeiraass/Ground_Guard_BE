@@ -1,13 +1,14 @@
 package util
 
 import (
+	"errors"
 	"time"
 
 	"github.com/spf13/viper"
 )
 
 // Config store all configuration of the application.
-// The values are read by viper from a config file or environmnet variables.
+// The values are read by viper from a config file or environment variables.
 type Config struct {
 	DBDriver                string        `mapstructure:"DB_DRIVER"`
 	DBSource                string        `mapstructure:"DB_SOURCE"`
@@ -43,8 +44,9 @@ type Config struct {
 	TurnstileSecretKey      string        `mapstructure:"TURNSTILE_SECRET_KEY"`
 	TurnstileSiteKey        string        `mapstructure:"TURNSTILE_SITE_KEY"`
 	FirmwareStorageDir      string        `mapstructure:"FIRMWARE_STORAGE_DIR"`
-	FirmwareSigningKeyFile  string        `mapstructure:"FIRMWARE_SIGNING_KEY_FILE"`
-	OpenWeatherAPIKey       string        `mapstructure:"OPENWEATHER_API_KEY"`
+	// Public key only. The private key stays offline with whoever signs releases.
+	FirmwareVerifyKeyFile string `mapstructure:"FIRMWARE_SIGNING_PUBLIC_KEY_FILE"`
+	OpenWeatherAPIKey     string `mapstructure:"OPENWEATHER_API_KEY"`
 	// Comma-separated proxy IPs/CIDRs allowed to set X-Forwarded-For.
 	TrustedProxies   string `mapstructure:"TRUSTED_PROXIES"`
 	RateLimitEnabled bool   `mapstructure:"RATE_LIMIT_ENABLED"`
@@ -93,7 +95,7 @@ func LoadConfig(path string) (config Config, err error) {
 	viper.BindEnv("TURNSTILE_SITE_KEY")
 	viper.BindEnv("FIRMWARE_STORAGE_DIR")
 	viper.SetDefault("FIRMWARE_STORAGE_DIR", "./firmware")
-	viper.BindEnv("FIRMWARE_SIGNING_KEY_FILE")
+	viper.BindEnv("FIRMWARE_SIGNING_PUBLIC_KEY_FILE")
 	viper.BindEnv("OPENWEATHER_API_KEY")
 	viper.BindEnv("TRUSTED_PROXIES")
 	viper.BindEnv("RATE_LIMIT_ENABLED")
@@ -101,7 +103,8 @@ func LoadConfig(path string) (config Config, err error) {
 	viper.BindEnv("ALLOWED_ORIGINS")
 
 	if err := viper.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+		var notFound viper.ConfigFileNotFoundError
+		if !errors.As(err, &notFound) {
 			return config, err
 		}
 	}

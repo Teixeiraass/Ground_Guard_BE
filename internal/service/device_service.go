@@ -8,9 +8,9 @@ import (
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
+	"github.com/Teixeiraass/ground_guard_be/mqtt/dynsec"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 )
 
 type DeviceService interface {
@@ -62,13 +62,29 @@ func (s *deviceService) UpdateDeviceLocation(ctx context.Context, userID int64, 
 
 type deviceService struct {
 	store db.Store
+	creds dynsec.CredentialManager
 }
 
-func NewDeviceService(store db.Store) DeviceService {
-	return &deviceService{store: store}
+// NewDeviceService takes an optional broker credential manager; without one
+// sensor MQTT passwords are recorded but never pushed to a broker.
+func NewDeviceService(store db.Store, creds ...dynsec.CredentialManager) DeviceService {
+	var manager dynsec.CredentialManager = dynsec.Noop{}
+	if len(creds) > 0 && creds[0] != nil {
+		manager = creds[0]
+	}
+	return &deviceService{store: store, creds: manager}
 }
 
 func (s *deviceService) createDevice(ctx context.Context, req dto.CreateDeviceRequest) (*db.Device, error) {
+	uid, err := normalizeDeviceUID(req.DeviceUid)
+	if err != nil {
+		return nil, err
+	}
+	req.DeviceUid = uid
+	if err := ensureUIDNotController(ctx, s.store, uid); err != nil {
+		return nil, err
+	}
+
 	qrToken, err := util.GenerateQRToken(12)
 	if err != nil {
 		return nil, err
@@ -93,8 +109,8 @@ func (s *deviceService) createDevice(ctx context.Context, req dto.CreateDeviceRe
 
 	device, err := s.store.CreateDevice(ctx, arg)
 	if err != nil {
-		if pqErr, ok := err.(*pq.Error); ok && pqErr.Code.Name() == "unique_violation" {
-			return nil, errors.New("unique_violation")
+		if _, unique := util.UniqueViolation(err); unique {
+			return nil, ErrAlreadyExists
 		}
 		return nil, err
 	}
@@ -106,10 +122,35 @@ func (s *deviceService) CreateDevice(ctx context.Context, req dto.CreateDeviceRe
 	return s.createDevice(ctx, req)
 }
 
+// RegisterDevice is called by the sensor itself, without a user session.
+// The sensor proves who it is with the broker password it generated on its
+// first boot: the first registration of a UID records that password, and
+// every later one must present the same. Nothing about an existing sensor
+// is read or changed before that check passes.
 func (s *deviceService) RegisterDevice(ctx context.Context, req dto.CreateDeviceRequest) (*db.Device, error) {
+	uid, err := normalizeDeviceUID(req.DeviceUid)
+	if err != nil {
+		return nil, err
+	}
+	req.DeviceUid = uid
+
+	if err := validateMqttPassword(req.MqttPassword); err != nil {
+		return nil, err
+	}
+	if err := ensureUIDNotController(ctx, s.store, uid); err != nil {
+		return nil, err
+	}
+	if err := bootstrapMqttCredentials(ctx, s.store, s.creds, uid, req.MqttPassword); err != nil {
+		return nil, err
+	}
+
+	return s.registerDevice(ctx, req)
+}
+
+func (s *deviceService) registerDevice(ctx context.Context, req dto.CreateDeviceRequest) (*db.Device, error) {
 	_, err := s.store.GetDeviceByUID(ctx, req.DeviceUid)
 
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return s.createDevice(ctx, req)
 	}
 
@@ -137,7 +178,7 @@ func (s *deviceService) GetDevice(ctx context.Context, deviceUUID uuid.UUID, use
 
 	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
 	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to controller device")
+		return nil, ErrDeviceNotInController
 	}
 
 	return &device, nil
@@ -193,6 +234,18 @@ func (s *deviceService) UnlinkDeviceFromControllerDevice(ctx context.Context, de
 	if err != nil {
 		return nil, err
 	}
+	// What the previous owner configured must not follow the sensor to its
+	// next owner: their schedules would keep watering someone else's garden.
+	if err := s.store.DeleteIrrigationSchedulesForDevice(ctx, device.ID); err != nil {
+		return nil, err
+	}
+	// The owner giving the sensor up is the only way to reset its broker
+	// password: the next registration (e.g. after a reflash wiped the
+	// sensor's NVS) may set a new one. The broker account goes too, so the
+	// old password stops working.
+	if err := revokeMqttCredentials(ctx, s.store, s.creds, device.DeviceUid); err != nil {
+		return nil, err
+	}
 	return &device, nil
 }
 
@@ -202,7 +255,7 @@ func (s *deviceService) AssignDeviceToGroup(ctx context.Context, userID int64, d
 		return nil, err
 	}
 	if !deviceUserID.Valid || deviceUserID.Int64 != userID {
-		return nil, errors.New("device doesn't belong to authenticated user")
+		return nil, ErrDeviceNotOwned
 	}
 
 	groupID := sql.NullInt64{}
