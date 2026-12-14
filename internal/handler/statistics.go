@@ -2,6 +2,8 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
+	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"net/http"
 	"time"
 
@@ -50,39 +52,39 @@ func (server *Server) GetStatistics(ctx *gin.Context) {
 
 	history, err := server.IrrigationService.ListIrrigationHistory(ctx, authPayload.UserID, date, deviceUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
 	consumption, err := server.IrrigationService.GetWaterConsumption(ctx, authPayload.UserID, req.Period, deviceUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
 	devices, err := server.loadAllDevicesForStatistics(ctx, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 

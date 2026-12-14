@@ -111,6 +111,15 @@ REFRESH_TOKEN_DURATION=168h
 
 ---
 
+Todas as variáveis estão descritas em [`app.env.example`](app.env.example). O modelo de segurança e como reportar uma falha estão em [`SECURITY.md`](SECURITY.md).
+
+## Operação
+
+- `GET /healthz`: o processo está de pé. `GET /readyz`: o banco responde. São as rotas para o orquestrador ou o balanceador.
+- Logs em JSON no modo release (`GIN_MODE=release`), uma linha por requisição com `request_id`, que também volta no cabeçalho `X-Request-Id`.
+- Ao receber `SIGTERM`, a API para de aceitar conexões e espera até 20 s as requisições em andamento terminarem.
+- `make lint` (formatação, vet, golangci-lint) e `make migrate-check` (todas as migrations aplicam, revertem e reaplicam) rodam antes de abrir um PR.
+
 ## Rodando localmente
 
 ### 1. Subir o PostgreSQL

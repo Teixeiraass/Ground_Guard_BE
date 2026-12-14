@@ -21,7 +21,11 @@ func AddAuthorization(
 	userUUID uuid.UUID,
 	duration time.Duration,
 ) {
-	accessToken, payload, err := tokenMaker.CreateToken(username, userID, userUUID, duration)
+	accessToken, payload, err := tokenMaker.CreateAccessToken(
+		token.Subject{Username: username, UserID: userID, UserUUID: userUUID},
+		uuid.New(),
+		duration,
+	)
 	require.NoError(t, err)
 	require.NotEmpty(t, payload)
 

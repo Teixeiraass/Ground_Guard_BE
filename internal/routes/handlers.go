@@ -3,6 +3,7 @@ package routes
 type Handlers interface {
 	UserHandler
 	DeviceHandler
+	ControllerDeviceHandler
 	IrrigationHandler
 	HelperHandler
 	FaqHandler
@@ -13,4 +14,11 @@ type Handlers interface {
 	IrrigationScheduleHandler
 	StatisticsHandler
 	WebSocketHandler
+	NotificationHandler
+	DeviceGroupHandler
+	AdminHandler
+	PasswordResetHandler
+	SupportHandler
+	FirmwareHandler
+	WeatherHandler
 }

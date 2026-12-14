@@ -9,9 +9,15 @@ services:
     mosquitto:
         image: eclipse-mosquitto:2
         ports:
-            - "1883:1883"
+            - "127.0.0.1:1883:1883" # API running on the host (dev only)
+            - "8883:8883" # devices, TLS
         volumes:
             - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf
+            # Created by `make mqtt-init` (dynsec database) and `make mqtt-certs`.
+            - ./mqtt/state:/mosquitto/config/dynsec
+            - ./mqtt/certs/ca.crt:/mosquitto/certs/ca.crt:ro
+            - ./mqtt/certs/server.crt:/mosquitto/certs/server.crt:ro
+            - ./mqtt/certs/server.key:/mosquitto/certs/server.key:ro
     api:
         build:
             context: .
@@ -23,6 +29,8 @@ services:
             - MQTT_ENABLED=true
             - MQTT_BROKER_URL=tcp://mosquitto:1883
             - MQTT_CLIENT_ID=ground-guard-api
+            - MQTT_USERNAME=ground-guard-api
+            - MQTT_PASSWORD=${MQTT_PASSWORD:?defina MQTT_PASSWORD (mesma usada no make mqtt-init)}
             - MQTT_TOPIC_PREFIX=ground-guard
         depends_on:
             - postgres

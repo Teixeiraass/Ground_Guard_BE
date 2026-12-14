@@ -1,2 +1,14 @@
 *.env
 *.log
+# Firmware images uploaded through /admin/firmware
+firmware/
+
+# Signing keys (firmware OTA). Never commit private keys.
+keys/
+# Runtime uploads (profile pictures, QR codes): user data, not source.
+uploads/
+coverage/
+# Broker state and keys (make mqtt-init / make mqtt-certs): never commit.
+mqtt/passwd
+mqtt/state/
+mqtt/certs/

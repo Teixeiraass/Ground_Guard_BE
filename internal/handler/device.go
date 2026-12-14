@@ -2,10 +2,13 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 
+	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/middleware"
+	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -34,11 +37,19 @@ func (server *Server) CreateDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.CreateDevice(ctx, req)
 	if err != nil {
-		if err.Error() == "unique_violation" {
+		if errors.Is(err, service.ErrInvalidDeviceUID) {
+			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrDeviceUIDConflict) {
+			ctx.JSON(http.StatusConflict, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrAlreadyExists) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -67,19 +78,29 @@ func (server *Server) RegisterDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.RegisterDevice(ctx, req)
 	if err != nil {
-		if err.Error() == "unique_violation" {
-			ctx.JSON(http.StatusForbidden, errorResponse(err))
-			return
-		}
-		if err == sql.ErrNoRows {
-			ctx.JSON(http.StatusInternalServerError, errorResponse(err))
-			return
-		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		deviceRegistrationError(ctx, err)
 		return
 	}
 
-	ctx.JSON(http.StatusOK, dto.NewDeviceResponse(*device))
+	// The caller is the sensor, not a user: it gets a confirmation and
+	// nothing else. Readings, location and ownership stay behind the
+	// authenticated routes.
+	ctx.JSON(http.StatusOK, gin.H{"device_uid": device.DeviceUid, "registered": true})
+}
+
+func deviceRegistrationError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidDeviceUID), errors.Is(err, service.ErrInvalidMqttPassword):
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+	case errors.Is(err, service.ErrMqttCredentialConflict), errors.Is(err, service.ErrDeviceUIDConflict):
+		ctx.JSON(http.StatusConflict, errorResponse(err))
+	case errors.Is(err, service.ErrMqttUnavailable):
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "broker MQTT indisponível, tente novamente"})
+	case errors.Is(err, service.ErrAlreadyExists):
+		ctx.JSON(http.StatusConflict, errorResponse(err))
+	default:
+		serverError(ctx, err)
+	}
 }
 
 // GetDevice
@@ -113,16 +134,16 @@ func (server *Server) GetDevice(ctx *gin.Context) {
 
 	device, err := server.DeviceService.GetDevice(ctx, deviceUUID, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusUnauthorized, errorResponse(err))
 			return
 		}
 
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -131,13 +152,14 @@ func (server *Server) GetDevice(ctx *gin.Context) {
 
 // ListDevice
 // @Summary      Listar dispositivos do usuário
-// @Description  Retorna uma lista paginada de todos os dispositivos associados ao usuário autenticado.
+// @Description  Retorna uma lista paginada de dispositivos associados ao usuário autenticado. Pode filtrar por controller_uuid.
 // @Tags         devices
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        page_id    query     int  true  "Número da página (mínimo 1)"
 // @Param        page_size  query     int  true  "Quantidade de itens por página (5 a 10)"
+// @Param        controller_uuid query string false "UUID da controladora"
 // @Success      200        {array}   dto.DeviceResponse
 // @Failure      400        {object}  map[string]interface{} "Bad Request (Parâmetros de paginação inválidos)"
 // @Failure      401        {object}  map[string]interface{} "Unauthorized"
@@ -151,9 +173,20 @@ func (server *Server) ListDevice(ctx *gin.Context) {
 	}
 
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
-	devices, err := server.DeviceService.ListDevices(ctx, authPayload.UserID, req.PageSize, (req.PageID-1)*req.PageSize)
+	var devices []db.Device
+	var err error
+	if req.ControllerUUID == "" {
+		devices, err = server.DeviceService.ListDevices(ctx, authPayload.UserID, req.PageSize, (req.PageID-1)*req.PageSize)
+	} else {
+		controllerUUID, parseErr := uuid.Parse(req.ControllerUUID)
+		if parseErr != nil {
+			ctx.JSON(http.StatusBadRequest, errorResponse(parseErr))
+			return
+		}
+		devices, err = server.DeviceService.ListDevicesByController(ctx, controllerUUID, authPayload.UserID, req.PageSize, (req.PageID-1)*req.PageSize)
+	}
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -187,13 +220,21 @@ func (server *Server) GetDeviceByUID(ctx *gin.Context) {
 	}
 
 	device, err := server.DeviceService.GetDeviceByUID(ctx, req.UID)
+	if err == nil {
+		// The response includes the sensor's map position: owner only.
+		authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+		owner, ownerErr := server.store.GetDeviceUserIDByUID(ctx, device.DeviceUid)
+		if ownerErr != nil || !owner.Valid || owner.Int64 != authPayload.UserID {
+			err = sql.ErrNoRows
+		}
+	}
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
 
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -208,6 +249,7 @@ func (server *Server) GetDeviceByUID(ctx *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        qr_token   path      string  true  "Token do QR Code do dispositivo"
+// @Param        controller_uuid query string true  "UUID da controladora proprietária"
 // @Success      200        {object}  dto.DeviceResponse
 // @Failure      401        {object}  map[string]interface{} "Unauthorized (Usuário não autenticado)"
 // @Failure      404        {object}  map[string]interface{} "Not Found (QR Token inválido)"
@@ -217,14 +259,19 @@ func (server *Server) LinkDeviceToUserByQrToken(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 
 	qrToken := ctx.Param("qr_token")
-
-	device, err := server.DeviceService.LinkDeviceToUserByQrToken(ctx, qrToken, authPayload.UserID)
+	controllerDeviceUUID, err := uuid.Parse(ctx.Query("controller_uuid"))
 	if err != nil {
-		if err == sql.ErrNoRows {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	device, err := server.DeviceService.LinkDeviceToControllerDeviceByQrToken(ctx, qrToken, controllerDeviceUUID, authPayload.UserID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -256,13 +303,13 @@ func (server *Server) UnlinkDeviceFromUser(ctx *gin.Context) {
 		return
 	}
 
-	device, err := server.DeviceService.UnlinkDeviceFromUser(ctx, deviceUUID, authPayload.UserID)
+	device, err := server.DeviceService.UnlinkDeviceFromControllerDevice(ctx, deviceUUID, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -299,9 +346,143 @@ func (server *Server) UpdateNameDevice(ctx *gin.Context) {
 		return
 	}
 
-	device, err := server.DeviceService.UpdateNameDevice(ctx, deviceUUID, req.Name)
+	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	device, err := server.DeviceService.UpdateNameDevice(ctx, authPayload.UserID, deviceUUID, req.Name)
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		deviceOwnershipError(ctx, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, dto.NewDeviceResponse(*device))
+}
+
+func deviceOwnershipError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		ctx.JSON(http.StatusNotFound, errorResponse(errors.New("device not found")))
+	case errors.Is(err, service.ErrDeviceNotOwned):
+		ctx.JSON(http.StatusForbidden, errorResponse(err))
+	default:
+		serverError(ctx, err)
+	}
+}
+
+// UpdateDeviceLocation
+// @Summary      Posicionar sensor no mapa
+// @Description  Grava a latitude/longitude do sensor para exibi-lo na aba Mapa. Só o dono do sensor pode alterar.
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        uuid     path  string                           true "UUID do Dispositivo"
+// @Param        request  body  dto.UpdateDeviceLocationRequest  true "Coordenadas"
+// @Success      200 {object} dto.DeviceResponse
+// @Failure      400 {object} map[string]interface{} "Bad Request"
+// @Failure      403 {object} map[string]interface{} "Forbidden"
+// @Failure      404 {object} map[string]interface{} "Not Found"
+// @Failure      500 {object} map[string]interface{} "Internal Server Error"
+// @Router       /devices/{uuid}/location [put]
+func (server *Server) UpdateDeviceLocation(ctx *gin.Context) {
+	deviceUUID, err := uuid.Parse(ctx.Param("uuid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	var req dto.UpdateDeviceLocationRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	device, err := server.DeviceService.UpdateDeviceLocation(ctx, authPayload.UserID, deviceUUID, req.Latitude, req.Longitude)
+	if err != nil {
+		deviceOwnershipError(ctx, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, dto.NewDeviceResponse(*device))
+}
+
+// ClearDeviceLocation
+// @Summary      Remover sensor do mapa
+// @Tags         devices
+// @Produce      json
+// @Security     BearerAuth
+// @Param        uuid path string true "UUID do Dispositivo"
+// @Success      200 {object} dto.DeviceResponse
+// @Failure      400 {object} map[string]interface{} "Bad Request"
+// @Failure      403 {object} map[string]interface{} "Forbidden"
+// @Failure      404 {object} map[string]interface{} "Not Found"
+// @Failure      500 {object} map[string]interface{} "Internal Server Error"
+// @Router       /devices/{uuid}/location [delete]
+func (server *Server) ClearDeviceLocation(ctx *gin.Context) {
+	deviceUUID, err := uuid.Parse(ctx.Param("uuid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	device, err := server.DeviceService.UpdateDeviceLocation(ctx, authPayload.UserID, deviceUUID, nil, nil)
+	if err != nil {
+		deviceOwnershipError(ctx, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, dto.NewDeviceResponse(*device))
+}
+
+// AssignDeviceToGroup
+// @Summary      Atribuir dispositivo a um grupo
+// @Description  Move o dispositivo para o grupo informado, ou remove de qualquer grupo se group_uuid for omitido/nulo.
+// @Tags         devices
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        uuid   path      string  true  "UUID do Dispositivo"
+// @Param        request  body      dto.AssignDeviceToGroupRequest  true  "Grupo de destino"
+// @Success      200      {object}  dto.DeviceResponse
+// @Failure      400      {object}  map[string]interface{} "Bad Request"
+// @Failure      403      {object}  map[string]interface{} "Forbidden"
+// @Failure      404      {object}  map[string]interface{} "Not Found"
+// @Failure      500      {object}  map[string]interface{} "Internal Server Error"
+// @Router       /devices/{uuid}/group [put]
+func (server *Server) AssignDeviceToGroup(ctx *gin.Context) {
+	deviceUUID, err := uuid.Parse(ctx.Param("uuid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	var req dto.AssignDeviceToGroupRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	var groupUUID *uuid.UUID
+	if req.GroupUuid != nil {
+		parsed, err := uuid.Parse(*req.GroupUuid)
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
+		groupUUID = &parsed
+	}
+
+	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	device, err := server.DeviceService.AssignDeviceToGroup(ctx, authPayload.UserID, deviceUUID, groupUUID)
+	if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			ctx.JSON(http.StatusNotFound, errorResponse(err))
+		case errors.Is(err, service.ErrDeviceNotOwned):
+			ctx.JSON(http.StatusForbidden, errorResponse(err))
+		default:
+			serverError(ctx, err)
+		}
 		return
 	}
 

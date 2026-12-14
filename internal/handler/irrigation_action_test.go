@@ -16,6 +16,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/middleware"
 	mockmqtt "github.com/Teixeiraass/ground_guard_be/mqtt/mock"
+	"github.com/Teixeiraass/ground_guard_be/push"
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/gin-gonic/gin"
@@ -34,9 +35,13 @@ func TestListIrrigationHistoryAPI(t *testing.T) {
 	newestAction := randomIrrigationHistoryAction(user.ID)
 	newestAction.ID = oldestAction.ID + 1
 	newestAction.Uuid = util.RandomUuid()
-	oldestAction.StartedAt = date.Add(2 * time.Hour)
+	// Anchored to the start of the day, not to "a few hours ago": the
+	// endpoint filters by today's date, and "now minus 3h" is yesterday
+	// whenever the suite runs before 3 a.m.
+	dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
+	oldestAction.StartedAt = dayStart
 	oldestAction.CreatedAt = oldestAction.StartedAt
-	newestAction.StartedAt = date.Add(3 * time.Hour)
+	newestAction.StartedAt = dayStart.Add(time.Second)
 	newestAction.CreatedAt = newestAction.StartedAt
 	oldestAction.FinishedAt = sql.NullTime{Time: oldestAction.StartedAt.Add(30 * time.Minute), Valid: true}
 	newestAction.FinishedAt = sql.NullTime{Time: newestAction.StartedAt.Add(30 * time.Minute), Valid: true}
@@ -81,10 +86,13 @@ func TestListIrrigationHistoryAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
+			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 
-			server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient)
+			server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 			require.NoError(t, err)
 
 			recorder := httptest.NewRecorder()
@@ -119,6 +127,9 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 				store.EXPECT().
 					GetIrrigationAction(gomock.Any(), gomock.Eq(action.Uuid)).
 					Return(action, nil)
+				deviceUUID := util.RandomUuid()
+				store.EXPECT().GetDeviceByID(gomock.Any(), action.DeviceID).Return(db.Device{ID: action.DeviceID, Uuid: deviceUUID}, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 				mqttClient.EXPECT().TopicPrefix().Times(0)
 			},
 			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
@@ -136,6 +147,27 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 		},
 	}
 
+	testCases = append(testCases, struct {
+		name          string
+		setupAuth     func(t *testing.T, request *http.Request, tokenMaker token.Maker)
+		buildStubs    func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient)
+		checkResponse func(t *testing.T, recorder *httptest.ResponseRecorder)
+	}{
+		name: "AnotherUsersHistoryIsNotFound",
+		setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+			middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, user.Username, user.ID, user.Uuid, time.Minute)
+		},
+		buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+			store.EXPECT().GetIrrigationAction(gomock.Any(), gomock.Eq(action.Uuid)).Return(action, nil)
+			deviceUUID := util.RandomUuid()
+			store.EXPECT().GetDeviceByID(gomock.Any(), action.DeviceID).Return(db.Device{ID: action.DeviceID, Uuid: deviceUUID}, nil)
+			store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: user.ID + 1, Valid: true}, nil)
+		},
+		checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+			require.Equal(t, http.StatusNotFound, recorder.Code)
+		},
+	})
+
 	for i := range testCases {
 		tc := testCases[i]
 
@@ -144,10 +176,13 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
+			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 
-			server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient)
+			server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 			require.NoError(t, err)
 
 			recorder := httptest.NewRecorder()
@@ -200,14 +235,18 @@ func TestGetWaterConsumptionAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
+	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 	store.EXPECT().
 		ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).
 		Return(storeExpectation, nil)
 	mqttClient.EXPECT().TopicPrefix().Times(0)
 
-	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient)
+	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 	require.NoError(t, err)
 
 	recorder := httptest.NewRecorder()
@@ -245,7 +284,8 @@ func TestGetStatisticsAPI(t *testing.T) {
 
 	historyAction := randomIrrigationHistoryAction(user.ID)
 	historyAction.DeviceID = device.ID
-	historyAction.StartedAt = date.Add(2 * time.Hour)
+	// Start of today, so it is "this week" at any hour the suite runs.
+	historyAction.StartedAt = time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
 	historyAction.CreatedAt = historyAction.StartedAt
 	historyAction.FinishedAt = sql.NullTime{Time: historyAction.StartedAt.Add(30 * time.Minute), Valid: true}
 	historyAction.WaterVolumeMl = sql.NullInt32{Int32: 500, Valid: true}
@@ -263,13 +303,17 @@ func TestGetStatisticsAPI(t *testing.T) {
 	defer ctrl.Finish()
 
 	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil).Times(2)
+	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil).Times(2)
 	store.EXPECT().ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).Return([]db.IrrigationAction{historyAction, consumptionAction}, nil).Times(2)
-	store.EXPECT().ListDevices(gomock.Any(), gomock.Any()).Return([]db.Device{device}, nil)
+	store.EXPECT().ListDevicesByUserID(gomock.Any(), gomock.Any()).Return([]db.Device{device}, nil)
 	mqttClient.EXPECT().TopicPrefix().Times(0)
 
-	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient)
+	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 	require.NoError(t, err)
 
 	recorder := httptest.NewRecorder()
@@ -325,6 +369,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 					GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).
 					Times(1).
 					Return(device, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 
 				store.EXPECT().
 					ExistsPendingIrrigationCommand(gomock.Any(), device.ID).
@@ -361,8 +406,9 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 					Times(0)
 
 				expectedPayload, err := json.Marshal(dto.IrrigationCommandPayload{
-					CommandID: commandUUID.String(),
-					Action:    "START",
+					CommandID:       commandUUID.String(),
+					LegacyCommandID: commandUUID.String(),
+					Action:          "START",
 					DurationSeconds: func() *int32 {
 						v := int32(300)
 						return &v
@@ -425,6 +471,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			},
 			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Times(1).Return(device, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
 				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -445,6 +492,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				offlineDevice := device
 				offlineDevice.Status = "inativo"
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Times(1).Return(offlineDevice, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
 				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -466,6 +514,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				store.EXPECT().
 					GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).
 					Return(device, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
 
 				store.EXPECT().
 					ExistsPendingIrrigationCommand(gomock.Any(), device.ID).
@@ -530,13 +579,16 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			defer ctrl.Finish()
 
 			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
+			store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
+			store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 			mqttClient := mockmqtt.NewMockClient(ctrl)
 			tc.buildStubs(store, mqttClient)
 
 			server, err := NewServer(util.Config{
 				TokenSymmetricKey:   util.RandomString(32),
 				AccessTokenDuration: time.Minute,
-			}, store, mqttClient)
+			}, store, mqttClient, push.NewNoopSender())
 			require.NoError(t, err)
 
 			recorder := httptest.NewRecorder()
@@ -556,16 +608,12 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 
 func randomIrrigationCommandDevice(userID int64) db.Device {
 	return db.Device{
-		ID:              util.RandomInt(1, 1000),
-		Uuid:            util.RandomUuid(),
-		DeviceUid:       util.RandomString(10),
-		Name:            util.RandomString(6),
-		FirmwareVersion: util.RandomString(8),
-		Status:          "ativo",
-		UserID: sql.NullInt64{
-			Int64: userID,
-			Valid: true,
-		},
+		ID:                 util.RandomInt(1, 1000),
+		Uuid:               util.RandomUuid(),
+		DeviceUid:          util.RandomString(10),
+		Name:               util.RandomString(6),
+		Status:             "ativo",
+		ControllerDeviceID: sql.NullInt64{Int64: userID, Valid: true},
 	}
 }
 

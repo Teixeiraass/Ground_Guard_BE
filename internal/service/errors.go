@@ -1,0 +1,31 @@
+package service
+
+import "errors"
+
+// Sentinel errors shared across services. Handlers decide the HTTP status
+// with errors.Is, never by comparing error text, so a reworded message can't
+// silently turn a 403 into a 500.
+var (
+	// ErrAlreadyExists: a unique constraint was hit (duplicate UID, etc.).
+	ErrAlreadyExists = errors.New("unique_violation")
+	// ErrUnauthorized: wrong credentials, or an account that may not log in.
+	// Deliberately vague: the caller must not learn which.
+	ErrUnauthorized = errors.New("unauthorized")
+	// ErrInvalidSession: the session isn't the caller's.
+	ErrInvalidSession = errors.New("invalid session")
+
+	// ErrDeviceNotInController: the sensor isn't linked to a controller the
+	// caller owns.
+	ErrDeviceNotInController = errors.New("device doesn't belong to controller device")
+
+	// Irrigation commands refused because of the device's current state.
+	ErrDeviceInactive          = errors.New("device is inactive, cannot send command")
+	ErrDeviceHasPendingCommand = errors.New("device already has a pending command")
+	ErrDeviceAlreadyIrrigating = errors.New("device is already irrigating")
+	ErrDeviceNotIrrigating     = errors.New("device is not irrigating")
+
+	ErrInvalidStartTime        = errors.New("start_time must use HH:MM format")
+	ErrGroupHasNoDevices       = errors.New("group has no devices")
+	ErrUnknownNotificationType = errors.New("unknown notification type")
+	ErrMqttDisabled            = errors.New("mqtt client is disabled")
+)

@@ -6,58 +6,126 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 type Querier interface {
+	AssignDeviceToGroup(ctx context.Context, arg AssignDeviceToGroupParams) (Device, error)
+	BanUser(ctx context.Context, arg BanUserParams) (User, error)
+	BlockAllSessionsForUser(ctx context.Context, userID int64) error
+	BlockOtherSessionsForUser(ctx context.Context, arg BlockOtherSessionsForUserParams) error
 	BlockSession(ctx context.Context, id uuid.UUID) error
+	ClaimControllerDeviceByUID(ctx context.Context, arg ClaimControllerDeviceByUIDParams) (ControllerDevice, error)
+	ClearControllerDeviceClaimHash(ctx context.Context, id int64) error
+	// Atomic: of two concurrent requests with the same token only one gets a row.
+	ConsumePasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error)
+	CountIrrigatingDevicesByController(ctx context.Context, controllerDeviceID sql.NullInt64) (int64, error)
+	CreateControllerDevice(ctx context.Context, arg CreateControllerDeviceParams) (ControllerDevice, error)
+	CreateControllerDeviceConfigurationCommand(ctx context.Context, arg CreateControllerDeviceConfigurationCommandParams) (ControllerDeviceConfigurationCommand, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
+	CreateDeviceGroup(ctx context.Context, arg CreateDeviceGroupParams) (DeviceGroup, error)
 	CreateDeviceSensorHistory(ctx context.Context, arg CreateDeviceSensorHistoryParams) (DeviceSensorHistory, error)
+	CreateFirmwareRelease(ctx context.Context, arg CreateFirmwareReleaseParams) (FirmwareRelease, error)
 	CreateIrrigationAction(ctx context.Context, arg CreateIrrigationActionParams) (IrrigationAction, error)
 	CreateIrrigationCommand(ctx context.Context, arg CreateIrrigationCommandParams) (IrrigationCommand, error)
 	CreateIrrigationPreferenceHistory(ctx context.Context, arg CreateIrrigationPreferenceHistoryParams) (IrrigationPreferencesHistory, error)
 	CreateIrrigationPreferences(ctx context.Context, arg CreateIrrigationPreferencesParams) (IrrigationPreference, error)
 	CreateIrrigationSchedule(ctx context.Context, arg CreateIrrigationScheduleParams) (IrrigationSchedule, error)
+	CreateMqttDeviceCredentialIfAbsent(ctx context.Context, arg CreateMqttDeviceCredentialIfAbsentParams) (MqttDeviceCredential, error)
+	CreateNotification(ctx context.Context, arg CreateNotificationParams) (Notification, error)
 	CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdentityParams) (OauthIdentity, error)
+	CreatePasswordResetToken(ctx context.Context, arg CreatePasswordResetTokenParams) (PasswordResetToken, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	CreateSupportMessage(ctx context.Context, arg CreateSupportMessageParams) (SupportMessage, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateUserAcceptedTerm(ctx context.Context, arg CreateUserAcceptedTermParams) (UserAcceptedTerm, error)
+	DeleteDeviceGroup(ctx context.Context, arg DeleteDeviceGroupParams) (uuid.UUID, error)
 	DeleteIrrigationAction(ctx context.Context, id int64) error
 	DeleteIrrigationCommand(ctx context.Context, argUuid uuid.UUID) error
 	DeleteIrrigationPreference(ctx context.Context, argUuid uuid.UUID) error
 	DeleteIrrigationPreferenceByDeviceId(ctx context.Context, deviceID int64) error
 	DeleteIrrigationSchedule(ctx context.Context, arg DeleteIrrigationScheduleParams) (uuid.UUID, error)
+	DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
+	DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error
+	DeleteMqttDeviceCredential(ctx context.Context, deviceUid string) error
+	// Internal cleanup only (the push provider reported the token as dead).
+	DeletePushToken(ctx context.Context, token string) error
+	// What a client may ask for: only its own registration. Knowing someone
+	// else's token is not enough to silence their notifications.
+	DeletePushTokenForUser(ctx context.Context, arg DeletePushTokenForUserParams) error
+	// Used when a controller leaves an account: its sensors go with it, without
+	// the previous owner's group or map position.
+	DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error)
 	ExistsActiveIrrigationAction(ctx context.Context, deviceID int64) (bool, error)
 	ExistsPendingIrrigationCommand(ctx context.Context, deviceID int64) (bool, error)
+	FailStaleControllerOta(ctx context.Context, olderThan sql.NullTime) ([]ControllerDevice, error)
 	FailTimedOutCommands(ctx context.Context) error
 	GetActiveIrrigationActionByDevice(ctx context.Context, deviceID int64) (IrrigationAction, error)
+	GetControllerDevice(ctx context.Context, argUuid uuid.UUID) (ControllerDevice, error)
+	GetControllerDeviceByID(ctx context.Context, id int64) (ControllerDevice, error)
+	GetControllerDeviceByUID(ctx context.Context, controllerDeviceUid string) (ControllerDevice, error)
+	GetControllerDeviceConfigurationCommand(ctx context.Context, argUuid uuid.UUID) (ControllerDeviceConfigurationCommand, error)
+	GetControllerDeviceForUpdate(ctx context.Context, argUuid uuid.UUID) (ControllerDevice, error)
 	GetDevice(ctx context.Context, argUuid uuid.UUID) (Device, error)
+	GetDeviceByID(ctx context.Context, id int64) (Device, error)
 	GetDeviceByUID(ctx context.Context, deviceUid string) (Device, error)
 	GetDeviceForUpdate(ctx context.Context, argUuid uuid.UUID) (Device, error)
+	GetDeviceGroup(ctx context.Context, arg GetDeviceGroupParams) (DeviceGroup, error)
+	GetDeviceUserID(ctx context.Context, argUuid uuid.UUID) (sql.NullInt64, error)
+	GetDeviceUserIDByUID(ctx context.Context, deviceUid string) (sql.NullInt64, error)
 	GetFaq(ctx context.Context, argUuid uuid.UUID) (Faq, error)
+	GetFirmwareRelease(ctx context.Context, argUuid uuid.UUID) (FirmwareRelease, error)
 	GetHelpContent(ctx context.Context, argUuid uuid.UUID) (HelpContent, error)
 	GetIrrigationAction(ctx context.Context, argUuid uuid.UUID) (IrrigationAction, error)
 	GetIrrigationCommand(ctx context.Context, argUuid uuid.UUID) (IrrigationCommand, error)
 	GetIrrigationPreference(ctx context.Context, argUuid uuid.UUID) (IrrigationPreference, error)
 	GetIrrigationPreferenceByDevice(ctx context.Context, deviceID int64) (IrrigationPreference, error)
 	GetIrrigationSchedule(ctx context.Context, arg GetIrrigationScheduleParams) (IrrigationSchedule, error)
+	GetLatestActiveLegalDocumentByType(ctx context.Context, type_ string) (LegalDocument, error)
+	GetLatestControllerDeviceConfigurationCommand(ctx context.Context, controllerDeviceID int64) (ControllerDeviceConfigurationCommand, error)
 	GetLatestDeviceSensorHistory(ctx context.Context, deviceID int64) (DeviceSensorHistory, error)
+	GetLatestFirmwareRelease(ctx context.Context) (FirmwareRelease, error)
+	// Used to throttle reset emails per account.
+	GetLatestPasswordResetRequest(ctx context.Context, userID int64) (time.Time, error)
 	GetLegalDocument(ctx context.Context, argUuid uuid.UUID) (LegalDocument, error)
+	GetMqttDeviceCredential(ctx context.Context, deviceUid string) (MqttDeviceCredential, error)
 	GetOAuthIdentityByProviderAndSubject(ctx context.Context, arg GetOAuthIdentityByProviderAndSubjectParams) (OauthIdentity, error)
+	GetPendingControllerDeviceConfigurationCommands(ctx context.Context, attempts int32) ([]ControllerDeviceConfigurationCommand, error)
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 	GetTutorial(ctx context.Context, argUuid uuid.UUID) (Tutorial, error)
 	GetUser(ctx context.Context, argUuid uuid.UUID) (User, error)
 	GetUserAcceptedTerm(ctx context.Context, argUuid uuid.UUID) (UserAcceptedTerm, error)
 	GetUserAcceptedTermByLegalDocument(ctx context.Context, legalDocumentID int64) (UserAcceptedTerm, error)
 	GetUserAcceptedTermByUser(ctx context.Context, userID int64) (UserAcceptedTerm, error)
-	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserAcceptedTermByUserAndDocument(ctx context.Context, arg GetUserAcceptedTermByUserAndDocumentParams) (UserAcceptedTerm, error)
+	// Case-insensitive so "Ana@x.com" and "ana@x.com" are the same account.
+	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
-	LinkDeviceToUserByQrToken(ctx context.Context, arg LinkDeviceToUserByQrTokenParams) (Device, error)
+	GetValidPasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error)
+	InvalidatePasswordResetTokensForUser(ctx context.Context, userID int64) error
+	LinkDeviceToControllerDeviceByQrToken(ctx context.Context, arg LinkDeviceToControllerDeviceByQrTokenParams) (Device, error)
+	LinkDeviceToUserControllerByQrToken(ctx context.Context, arg LinkDeviceToUserControllerByQrTokenParams) (Device, error)
 	LinkIrrigationCommandAction(ctx context.Context, arg LinkIrrigationCommandActionParams) (IrrigationCommand, error)
+	ListActiveScheduledIrrigationActions(ctx context.Context) ([]ListActiveScheduledIrrigationActionsRow, error)
+	ListAutoUpdateCandidates(ctx context.Context) ([]ControllerDevice, error)
+	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
+	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)
 	ListDeviceSensorHistory(ctx context.Context, arg ListDeviceSensorHistoryParams) ([]DeviceSensorHistory, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
+	ListDevicesByControllerUUIDAndUserID(ctx context.Context, arg ListDevicesByControllerUUIDAndUserIDParams) ([]Device, error)
+	// Only devices the group's owner still owns: a sensor that moved to another
+	// account must not keep showing its readings (or taking commands) here.
+	ListDevicesByGroupID(ctx context.Context, groupID sql.NullInt64) ([]Device, error)
+	ListDevicesByUserID(ctx context.Context, arg ListDevicesByUserIDParams) ([]Device, error)
+	// Only schedules whose author is still an active user AND still owns the
+	// device. A schedule left behind by a previous owner (or by a banned or
+	// deleted account) must never water someone else's garden.
+	ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error)
 	ListFaqs(ctx context.Context, arg ListFaqsParams) ([]Faq, error)
+	ListFirmwareReleases(ctx context.Context, arg ListFirmwareReleasesParams) ([]FirmwareRelease, error)
 	ListHelpContents(ctx context.Context, arg ListHelpContentsParams) ([]HelpContent, error)
 	ListHelpContentsByCategory(ctx context.Context, arg ListHelpContentsByCategoryParams) ([]HelpContent, error)
 	ListIrrigationAction(ctx context.Context, arg ListIrrigationActionParams) ([]IrrigationAction, error)
@@ -65,20 +133,69 @@ type Querier interface {
 	ListIrrigationPreferences(ctx context.Context, arg ListIrrigationPreferencesParams) ([]IrrigationPreference, error)
 	ListIrrigationSchedules(ctx context.Context, userID int64) ([]IrrigationSchedule, error)
 	ListLegalDocuments(ctx context.Context, arg ListLegalDocumentsParams) ([]LegalDocument, error)
+	ListNotificationPreferencesByUser(ctx context.Context, userID int64) ([]NotificationPreference, error)
+	ListNotificationsByUser(ctx context.Context, arg ListNotificationsByUserParams) ([]Notification, error)
+	ListOwnedControllersNotNotified(ctx context.Context, version string) ([]ControllerDevice, error)
+	ListPushTokensByUser(ctx context.Context, userID int64) ([]PushToken, error)
+	ListSupportConversations(ctx context.Context, arg ListSupportConversationsParams) ([]ListSupportConversationsRow, error)
+	ListSupportMessagesByUser(ctx context.Context, arg ListSupportMessagesByUserParams) ([]SupportMessage, error)
 	ListTutorials(ctx context.Context, arg ListTutorialsParams) ([]Tutorial, error)
 	ListTutorialsByCategory(ctx context.Context, arg ListTutorialsByCategoryParams) ([]Tutorial, error)
-	UnlinkDeviceFromUser(ctx context.Context, arg UnlinkDeviceFromUserParams) (Device, error)
+	ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error)
+	MarkAllNotificationsRead(ctx context.Context, userID int64) error
+	MarkControllerDeviceConfigurationAttempt(ctx context.Context, arg MarkControllerDeviceConfigurationAttemptParams) (ControllerDeviceConfigurationCommand, error)
+	MarkControllerUpdateNotified(ctx context.Context, arg MarkControllerUpdateNotifiedParams) error
+	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
+	MarkPasswordResetTokenUsed(ctx context.Context, id int64) error
+	MarkSupportMessagesRead(ctx context.Context, arg MarkSupportMessagesReadParams) error
+	MarkUserEmailVerified(ctx context.Context, argUuid uuid.UUID) (User, error)
+	// Atomic: of two concurrent refreshes with the same token only one gets a row.
+	RotateSession(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	SetControllerAutoUpdate(ctx context.Context, arg SetControllerAutoUpdateParams) (ControllerDevice, error)
+	// First hash wins (the controller registers it on its first connection);
+	// a different hash later never replaces it.
+	SetControllerDeviceClaimHashIfAbsent(ctx context.Context, arg SetControllerDeviceClaimHashIfAbsentParams) (ControllerDevice, error)
+	SetEmailVerificationToken(ctx context.Context, arg SetEmailVerificationTokenParams) (User, error)
+	SetIrrigationScheduleGroup(ctx context.Context, arg SetIrrigationScheduleGroupParams) error
+	SoftDeleteUser(ctx context.Context, argUuid uuid.UUID) (User, error)
+	StartControllerOta(ctx context.Context, arg StartControllerOtaParams) (ControllerDevice, error)
+	UnbanUser(ctx context.Context, argUuid uuid.UUID) (User, error)
+	UnlinkControllerDeviceFromUser(ctx context.Context, arg UnlinkControllerDeviceFromUserParams) (ControllerDevice, error)
+	UnlinkDeviceFromControllerDevice(ctx context.Context, arg UnlinkDeviceFromControllerDeviceParams) (Device, error)
+	// Leaving an account also leaves its group and its place on the map: both
+	// belong to the previous owner, not to the device.
+	UnlinkDeviceFromUserController(ctx context.Context, arg UnlinkDeviceFromUserControllerParams) (Device, error)
+	UpdateControllerDeviceConfigurationStatus(ctx context.Context, arg UpdateControllerDeviceConfigurationStatusParams) (ControllerDeviceConfigurationCommand, error)
+	UpdateControllerDeviceFirmware(ctx context.Context, arg UpdateControllerDeviceFirmwareParams) (ControllerDevice, error)
+	UpdateControllerDeviceRegistration(ctx context.Context, arg UpdateControllerDeviceRegistrationParams) (ControllerDevice, error)
+	UpdateControllerDeviceState(ctx context.Context, arg UpdateControllerDeviceStateParams) (ControllerDevice, error)
+	UpdateControllerDeviceTelemetryByUID(ctx context.Context, arg UpdateControllerDeviceTelemetryByUIDParams) (ControllerDevice, error)
+	UpdateControllerOtaStatus(ctx context.Context, arg UpdateControllerOtaStatusParams) (ControllerDevice, error)
+	UpdateDeviceGroupName(ctx context.Context, arg UpdateDeviceGroupNameParams) (DeviceGroup, error)
+	UpdateDeviceLocation(ctx context.Context, arg UpdateDeviceLocationParams) (Device, error)
 	UpdateDeviceRegistration(ctx context.Context, arg UpdateDeviceRegistrationParams) (Device, error)
 	UpdateDeviceState(ctx context.Context, arg UpdateDeviceStateParams) (Device, error)
+	// A NULL soil_moisture keeps the last good reading (missing field or faulty sensor).
 	UpdateDeviceTelemetryByUID(ctx context.Context, arg UpdateDeviceTelemetryByUIDParams) (Device, error)
 	UpdateDevices(ctx context.Context, arg UpdateDevicesParams) (Device, error)
 	UpdateIrrigationAction(ctx context.Context, arg UpdateIrrigationActionParams) (IrrigationAction, error)
 	UpdateIrrigationCommandStatus(ctx context.Context, arg UpdateIrrigationCommandStatusParams) (IrrigationCommand, error)
 	UpdateIrrigationPreference(ctx context.Context, arg UpdateIrrigationPreferenceParams) (IrrigationPreference, error)
 	UpdateIrrigationSchedule(ctx context.Context, arg UpdateIrrigationScheduleParams) (IrrigationSchedule, error)
+	UpdateIrrigationScheduleLastTriggered(ctx context.Context, arg UpdateIrrigationScheduleLastTriggeredParams) error
+	UpdateIrrigationScheduleLeadNotified(ctx context.Context, arg UpdateIrrigationScheduleLeadNotifiedParams) error
+	UpdateNameControllerDevice(ctx context.Context, arg UpdateNameControllerDeviceParams) (ControllerDevice, error)
 	UpdateNameDevice(ctx context.Context, arg UpdateNameDeviceParams) (Device, error)
+	UpdateUserDeviceInfo(ctx context.Context, arg UpdateUserDeviceInfoParams) (User, error)
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
+	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)
 	UpdateUserProfileImage(ctx context.Context, arg UpdateUserProfileImageParams) (User, error)
+	// Only replaces a credential of the same kind: a sensor's broker account can
+	// never be overwritten through the controller flow, nor the reverse.
+	UpsertMqttDeviceCredential(ctx context.Context, arg UpsertMqttDeviceCredentialParams) (MqttDeviceCredential, error)
+	UpsertNotificationPreference(ctx context.Context, arg UpsertNotificationPreferenceParams) (NotificationPreference, error)
+	UpsertPushToken(ctx context.Context, arg UpsertPushTokenParams) (PushToken, error)
+	VerifyUserEmailByToken(ctx context.Context, emailVerificationToken sql.NullString) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

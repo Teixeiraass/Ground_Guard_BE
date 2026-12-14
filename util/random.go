@@ -8,23 +8,22 @@ import (
 	"image/png"
 	"math/rand"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 )
 
 const alphabet = "abcdefghijklmnopqrstuvwxyz"
 
-func init() {
-	rand.Seed(time.Now().UnixNano())
-}
+// The helpers in this file build test fixtures (names, emails, versions).
+// They use math/rand on purpose and must never produce anything secret:
+// tokens and passwords come from crypto/rand (see qr_token.go).
 
 // RandomInt generate a random integer between min and max
 func RandomInt(min, max int64) int64 {
-	return min + rand.Int63n(max-min+1) // 0->max-min
+	return min + rand.Int63n(max-min+1)
 }
 
-// RandomString generate a random string of lenght n
+// RandomString generate a random string of length n
 func RandomString(n int) string {
 	var sb strings.Builder
 	k := len(alphabet)

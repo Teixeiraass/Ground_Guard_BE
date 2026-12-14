@@ -12,6 +12,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const blockAllSessionsForUser = `-- name: BlockAllSessionsForUser :exec
+UPDATE sessions
+SET is_blocked = true
+WHERE user_id = $1 AND is_blocked = false
+`
+
+func (q *Queries) BlockAllSessionsForUser(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, blockAllSessionsForUser, userID)
+	return err
+}
+
+const blockOtherSessionsForUser = `-- name: BlockOtherSessionsForUser :exec
+UPDATE sessions
+SET is_blocked = true
+WHERE user_id = $1 AND id <> $2 AND is_blocked = false
+`
+
+type BlockOtherSessionsForUserParams struct {
+	UserID int64     `json:"user_id"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) BlockOtherSessionsForUser(ctx context.Context, arg BlockOtherSessionsForUserParams) error {
+	_, err := q.db.ExecContext(ctx, blockOtherSessionsForUser, arg.UserID, arg.ID)
+	return err
+}
+
 const blockSession = `-- name: BlockSession :exec
 UPDATE sessions
 SET is_blocked = true
@@ -34,7 +61,7 @@ INSERT INTO sessions (
   expires_at
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7
-) RETURNING id, user_id, refresh_token, user_agent, client_ip, is_blocked, expires_at, created_at
+) RETURNING id, user_id, refresh_token, user_agent, client_ip, is_blocked, expires_at, created_at, rotated_at
 `
 
 type CreateSessionParams struct {
@@ -67,12 +94,13 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.IsBlocked,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.RotatedAt,
 	)
 	return i, err
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, refresh_token, user_agent, client_ip, is_blocked, expires_at, created_at FROM sessions
+SELECT id, user_id, refresh_token, user_agent, client_ip, is_blocked, expires_at, created_at, rotated_at FROM sessions
 WHERE id = $1 LIMIT 1
 `
 
@@ -88,6 +116,21 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.IsBlocked,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.RotatedAt,
 	)
 	return i, err
+}
+
+const rotateSession = `-- name: RotateSession :one
+UPDATE sessions
+SET is_blocked = true, rotated_at = now()
+WHERE id = $1 AND is_blocked = false
+RETURNING id
+`
+
+// Atomic: of two concurrent refreshes with the same token only one gets a row.
+func (q *Queries) RotateSession(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, rotateSession, id)
+	err := row.Scan(&id)
+	return id, err
 }

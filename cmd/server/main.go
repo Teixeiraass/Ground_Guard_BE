@@ -1,12 +1,23 @@
 package main
 
 import (
+	"context"
 	"database/sql"
-	"log"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Teixeiraass/ground_guard_be/internal/logging"
+	"github.com/gin-gonic/gin"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/Teixeiraass/ground_guard_be/internal/handler"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
+	"github.com/Teixeiraass/ground_guard_be/push"
 	"github.com/Teixeiraass/ground_guard_be/util"
 
 	"time"
@@ -41,30 +52,71 @@ func init() {
 // @name            Authorization
 // @description     Informe: Bearer {token}
 func main() {
+	logging.Setup(gin.Mode() == gin.ReleaseMode)
+	if err := run(); err != nil {
+		slog.Error("server stopped", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	slog.Info("server stopped cleanly")
+}
+
+// Connection pool bounds. Without them the pool grows with load until
+// Postgres refuses connections, and idle ones are kept forever.
+const (
+	dbMaxOpenConns    = 25
+	dbMaxIdleConns    = 10
+	dbConnMaxLifetime = 30 * time.Minute
+	dbStartupTimeout  = 10 * time.Second
+)
+
+func run() error {
 	config, err := util.LoadConfig(".")
 	if err != nil {
-		log.Fatal("cannot load config:", err)
+		return fmt.Errorf("cannot load config: %w", err)
 	}
+
+	// SIGTERM is what docker, systemd and Kubernetes send to stop a process.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	conn, err := sql.Open(config.DBDriver, config.DBSource)
 	if err != nil {
-		log.Fatal("cannot connect to db:", err)
+		return fmt.Errorf("cannot open database: %w", err)
+	}
+	defer conn.Close()
+	conn.SetMaxOpenConns(dbMaxOpenConns)
+	conn.SetMaxIdleConns(dbMaxIdleConns)
+	conn.SetConnMaxLifetime(dbConnMaxLifetime)
+
+	// sql.Open doesn't connect. Failing here, with a clear message, beats
+	// failing on the first request.
+	pingCtx, cancel := context.WithTimeout(ctx, dbStartupTimeout)
+	defer cancel()
+	if err := conn.PingContext(pingCtx); err != nil {
+		return fmt.Errorf("cannot reach database: %w", err)
 	}
 
 	store := db.NewStore(conn)
 
 	mqttClient, err := client.NewPahoClient(config)
 	if err != nil {
-		log.Fatal("cannot connect to mqtt broker:", err)
+		return fmt.Errorf("cannot connect to mqtt broker: %w", err)
 	}
 	defer mqttClient.Close()
 
-	server, err := handler.NewServer(config, store, mqttClient)
+	pushSender, err := push.NewFirebaseSender(config)
 	if err != nil {
-		log.Fatal("cannot create server: ", err)
+		return fmt.Errorf("cannot create push sender: %w", err)
 	}
 
-	err = server.Start(config.ServerAddress)
+	server, err := handler.NewServer(config, store, mqttClient, pushSender)
 	if err != nil {
-		log.Fatal("cannot start server:", err)
+		return fmt.Errorf("cannot create server: %w", err)
 	}
+
+	slog.Info("listening", slog.String("address", config.ServerAddress))
+	if err := server.Start(ctx, config.ServerAddress); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }

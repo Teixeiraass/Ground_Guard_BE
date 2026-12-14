@@ -2,6 +2,8 @@ package handler
 
 import (
 	"database/sql"
+	"errors"
+	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"net/http"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -38,23 +40,23 @@ func (server *Server) CreateIrrigationCommand(ctx *gin.Context) {
 
 	command, err := server.IrrigationService.CreateIrrigationCommand(ctx, req, authPayload.UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		if err.Error() == "device is inactive, cannot send command" ||
-			err.Error() == "device already has a pending command" ||
-			err.Error() == "device is already irrigating" ||
-			err.Error() == "device is not irrigating" {
+		if errors.Is(err, service.ErrDeviceInactive) ||
+			errors.Is(err, service.ErrDeviceHasPendingCommand) ||
+			errors.Is(err, service.ErrDeviceAlreadyIrrigating) ||
+			errors.Is(err, service.ErrDeviceNotIrrigating) {
 			ctx.JSON(http.StatusConflict, errorResponse(err))
 			return
 		}
 
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -101,15 +103,15 @@ func (server *Server) ListIrrigationHistory(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	actions, err := server.IrrigationService.ListIrrigationHistory(ctx, authPayload.UserID, date, deviceUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -148,14 +150,14 @@ func (server *Server) GetIrrigationCommands(ctx *gin.Context) {
 		return
 	}
 
-	irrigationCommand, err := server.IrrigationService.GetIrrigationCommand(ctx, irrigationCommandUUID)
+	irrigationCommand, err := server.IrrigationService.GetIrrigationCommand(ctx, irrigationCommandUUID, ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload).UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
 
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -188,14 +190,14 @@ func (server *Server) GetIrrigationHistory(ctx *gin.Context) {
 		return
 	}
 
-	action, err := server.IrrigationService.GetIrrigationHistory(ctx, actionUUID)
+	action, err := server.IrrigationService.GetIrrigationHistory(ctx, actionUUID, ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload).UserID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
 
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
@@ -232,19 +234,17 @@ func (server *Server) GetWaterConsumption(ctx *gin.Context) {
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
 	consumption, err := server.IrrigationService.GetWaterConsumption(ctx, authPayload.UserID, req.Period, deviceUUID)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if err.Error() == "device doesn't belong to authenticated user" {
+		if errors.Is(err, service.ErrDeviceNotOwned) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
-		ctx.JSON(http.StatusInternalServerError, errorResponse(err))
+		serverError(ctx, err)
 		return
 	}
 
 	ctx.JSON(http.StatusOK, consumption)
 }
-
-func (server *Server) GetIrrigationStatus(ctx *gin.Context) {}

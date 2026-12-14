@@ -1,0 +1,18 @@
+# Nothing secret or local may enter the build context: every file here ends
+# up in a build layer or cache that outlives the build.
+.git
+.github
+.env
+*.env
+keys/
+mqtt/certs/
+mqtt/state/
+mqtt/passwd
+uploads/
+firmware/
+coverage/
+*.log
+*.pem
+*.key
+e2e/
+**/*_test.go
