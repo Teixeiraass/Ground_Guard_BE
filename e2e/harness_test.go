@@ -84,6 +84,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		log.Fatal("cannot create server: ", err)
 	}
+	// Building a server starts no background job; the suite wants them
+	// (irrigation timeouts, schedules), as in production.
+	server.StartBackground(context.Background())
+
 	ts := httptest.NewServer(server.HTTPHandler())
 	apiBase = ts.URL + "/api/v1"
 	wsBase = "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/v1"

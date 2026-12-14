@@ -50,6 +50,9 @@ type Server struct {
 	loginAccountLimiter     *middleware.RateLimiter
 	resetAccountLimiter     *middleware.RateLimiter
 	weather                 *weatherProxy
+	// background holds the periodic jobs. Building a server starts none of
+	// them: they run from StartBackground until its context ends.
+	background *worker.Group
 }
 
 func NewServer(config util.Config, store db.Store, mqttClient client.Client, pushSender push.Sender) (*Server, error) {
@@ -85,15 +88,7 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 
 	wsHandler := websocket.NewHandler(hub, strings.Split(config.AllowedOrigins, ","))
 
-	timeoutWorker := worker.NewIrrigationTimeoutWorker(store)
-	timeoutWorker.Start()
-
-	worker.NewFirmwareUpdateWorker(firmwareService).Start()
-
 	irrigationService := service.NewIrrigationService(store, mqttClient, notificationService)
-
-	scheduleWorker := worker.NewIrrigationScheduleWorker(irrigationService)
-	scheduleWorker.Start()
 
 	server := &Server{
 		config:                  config,
@@ -117,6 +112,11 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 		loginAccountLimiter:     middleware.Disabled(),
 		resetAccountLimiter:     middleware.Disabled(),
 		weather:                 newWeatherProxy(config.OpenWeatherAPIKey),
+		background: worker.NewGroup(
+			worker.IrrigationTimeout(store),
+			worker.FirmwareUpdate(firmwareService),
+			worker.IrrigationSchedule(irrigationService),
+		),
 	}
 	if config.RateLimitEnabled {
 		server.loginAccountLimiter = middleware.NewRateLimiter(time.Minute, 5)
@@ -136,6 +136,14 @@ func (server *Server) HTTPHandler() http.Handler {
 	return server.router
 }
 
+// StartBackground runs the periodic jobs (irrigation timeouts and schedules,
+// firmware maintenance) until ctx is cancelled. Start calls it; it is
+// separate for callers that serve the router themselves, like the
+// end-to-end tests.
+func (server *Server) StartBackground(ctx context.Context) {
+	server.background.Start(ctx)
+}
+
 // shutdownGrace is how long in-flight requests get to finish once a stop
 // was requested. Deploys send SIGTERM and wait; this must fit in that wait.
 const shutdownGrace = 20 * time.Second
@@ -148,6 +156,15 @@ const shutdownGrace = 20 * time.Second
 // clients hold connections open indefinitely (slowloris). WriteTimeout is
 // omitted because the websocket route keeps long-lived connections.
 func (server *Server) Start(ctx context.Context, address string) error {
+	server.StartBackground(ctx)
+	// However Start returns, the jobs have been told to stop (ctx) or will
+	// be when the process exits; wait for the passes in flight.
+	defer func() {
+		if ctx.Err() != nil {
+			server.background.Wait()
+		}
+	}()
+
 	httpServer := &http.Server{
 		Addr:              address,
 		Handler:           server.router,
