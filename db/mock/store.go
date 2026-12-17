@@ -38,6 +38,21 @@ func (m *MockStore) EXPECT() *MockStoreMockRecorder {
 	return m.recorder
 }
 
+// AcceptLateIrrigationCommandAck mocks base method.
+func (m *MockStore) AcceptLateIrrigationCommandAck(arg0 context.Context, arg1 db.AcceptLateIrrigationCommandAckParams) (db.IrrigationCommand, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AcceptLateIrrigationCommandAck", arg0, arg1)
+	ret0, _ := ret[0].(db.IrrigationCommand)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AcceptLateIrrigationCommandAck indicates an expected call of AcceptLateIrrigationCommandAck.
+func (mr *MockStoreMockRecorder) AcceptLateIrrigationCommandAck(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AcceptLateIrrigationCommandAck", reflect.TypeOf((*MockStore)(nil).AcceptLateIrrigationCommandAck), arg0, arg1)
+}
+
 // AssignDeviceToGroup mocks base method.
 func (m *MockStore) AssignDeviceToGroup(arg0 context.Context, arg1 db.AssignDeviceToGroupParams) (db.Device, error) {
 	m.ctrl.T.Helper()
@@ -654,6 +669,21 @@ func (mr *MockStoreMockRecorder) ExistsActiveIrrigationAction(arg0, arg1 interfa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExistsActiveIrrigationAction", reflect.TypeOf((*MockStore)(nil).ExistsActiveIrrigationAction), arg0, arg1)
 }
 
+// ExistsActiveIrrigationForController mocks base method.
+func (m *MockStore) ExistsActiveIrrigationForController(arg0 context.Context, arg1 sql.NullInt64) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ExistsActiveIrrigationForController", arg0, arg1)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ExistsActiveIrrigationForController indicates an expected call of ExistsActiveIrrigationForController.
+func (mr *MockStoreMockRecorder) ExistsActiveIrrigationForController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExistsActiveIrrigationForController", reflect.TypeOf((*MockStore)(nil).ExistsActiveIrrigationForController), arg0, arg1)
+}
+
 // ExistsPendingIrrigationCommand mocks base method.
 func (m *MockStore) ExistsPendingIrrigationCommand(arg0 context.Context, arg1 int64) (bool, error) {
 	m.ctrl.T.Helper()
@@ -696,6 +726,21 @@ func (m *MockStore) FailTimedOutCommands(arg0 context.Context) error {
 func (mr *MockStoreMockRecorder) FailTimedOutCommands(arg0 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FailTimedOutCommands", reflect.TypeOf((*MockStore)(nil).FailTimedOutCommands), arg0)
+}
+
+// FinishActiveIrrigationActionByDevice mocks base method.
+func (m *MockStore) FinishActiveIrrigationActionByDevice(arg0 context.Context, arg1 db.FinishActiveIrrigationActionByDeviceParams) ([]db.IrrigationAction, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FinishActiveIrrigationActionByDevice", arg0, arg1)
+	ret0, _ := ret[0].([]db.IrrigationAction)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FinishActiveIrrigationActionByDevice indicates an expected call of FinishActiveIrrigationActionByDevice.
+func (mr *MockStoreMockRecorder) FinishActiveIrrigationActionByDevice(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FinishActiveIrrigationActionByDevice", reflect.TypeOf((*MockStore)(nil).FinishActiveIrrigationActionByDevice), arg0, arg1)
 }
 
 // GetActiveIrrigationActionByDevice mocks base method.
@@ -1357,19 +1402,19 @@ func (mr *MockStoreMockRecorder) LinkIrrigationCommandAction(arg0, arg1 interfac
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LinkIrrigationCommandAction", reflect.TypeOf((*MockStore)(nil).LinkIrrigationCommandAction), arg0, arg1)
 }
 
-// ListActiveScheduledIrrigationActions mocks base method.
-func (m *MockStore) ListActiveScheduledIrrigationActions(arg0 context.Context) ([]db.ListActiveScheduledIrrigationActionsRow, error) {
+// ListActiveIrrigationActions mocks base method.
+func (m *MockStore) ListActiveIrrigationActions(arg0 context.Context) ([]db.ListActiveIrrigationActionsRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListActiveScheduledIrrigationActions", arg0)
-	ret0, _ := ret[0].([]db.ListActiveScheduledIrrigationActionsRow)
+	ret := m.ctrl.Call(m, "ListActiveIrrigationActions", arg0)
+	ret0, _ := ret[0].([]db.ListActiveIrrigationActionsRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListActiveScheduledIrrigationActions indicates an expected call of ListActiveScheduledIrrigationActions.
-func (mr *MockStoreMockRecorder) ListActiveScheduledIrrigationActions(arg0 interface{}) *gomock.Call {
+// ListActiveIrrigationActions indicates an expected call of ListActiveIrrigationActions.
+func (mr *MockStoreMockRecorder) ListActiveIrrigationActions(arg0 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveScheduledIrrigationActions", reflect.TypeOf((*MockStore)(nil).ListActiveScheduledIrrigationActions), arg0)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListActiveIrrigationActions", reflect.TypeOf((*MockStore)(nil).ListActiveIrrigationActions), arg0)
 }
 
 // ListAutoUpdateCandidates mocks base method.

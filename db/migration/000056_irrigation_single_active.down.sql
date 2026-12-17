@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS irrigation_actions_one_active_per_device;
+DROP INDEX IF EXISTS irrigation_commands_one_pending_per_device;

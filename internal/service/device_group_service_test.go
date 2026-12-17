@@ -28,8 +28,8 @@ func TestTriggerGroupIrrigationPartialFailureDoesNotAbort(t *testing.T) {
 	groupUUID := uuid.New()
 	group := db.DeviceGroup{ID: 5, Uuid: groupUUID, UserID: userID, Name: "Tomate"}
 
-	deviceOK := db.Device{ID: 1, Uuid: uuid.New(), DeviceUid: "AA11", Status: "ativo"}
-	deviceBusy := db.Device{ID: 2, Uuid: uuid.New(), DeviceUid: "BB22", Status: "ativo"}
+	deviceOK := db.Device{ID: 1, Uuid: uuid.New(), DeviceUid: "AA11", Status: "ativo", IsOnline: true}
+	deviceBusy := db.Device{ID: 2, Uuid: uuid.New(), DeviceUid: "BB22", Status: "ativo", IsOnline: true}
 
 	store.EXPECT().GetDeviceGroup(gomock.Any(), db.GetDeviceGroupParams{Uuid: groupUUID, UserID: userID}).Return(group, nil)
 	store.EXPECT().ListDevicesByGroupID(gomock.Any(), sql.NullInt64{Int64: group.ID, Valid: true}).

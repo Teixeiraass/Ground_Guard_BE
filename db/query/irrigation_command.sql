@@ -44,6 +44,17 @@ SET
 WHERE uuid = $1 AND status = 'PENDING'
 RETURNING *;
 
+-- name: AcceptLateIrrigationCommandAck :one
+-- The device answered after the command was already marked TIMEOUT. Its
+-- answer is still the truth about the valve, so it is recorded.
+UPDATE irrigation_commands
+SET
+    status = $2,
+    error_message = $3,
+    processed_at = now()
+WHERE uuid = $1 AND status = 'TIMEOUT'
+RETURNING *;
+
 -- name: FailTimedOutCommands :exec
 UPDATE irrigation_commands
 SET

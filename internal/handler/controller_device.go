@@ -250,6 +250,10 @@ func controllerDeviceError(ctx *gin.Context, err error) {
 	}
 	// Codes the app acts on: retry while the controller is still joining
 	// Wi-Fi, or tell the user to pair again.
+	if errors.Is(err, service.ErrStopIrrigationFirst) {
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "irrigation_active"})
+		return
+	}
 	if errors.Is(err, service.ErrControllerClaimNotReady) {
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "claim_not_ready"})
 		return

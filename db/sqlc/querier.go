@@ -13,6 +13,9 @@ import (
 )
 
 type Querier interface {
+	// The device answered after the command was already marked TIMEOUT. Its
+	// answer is still the truth about the valve, so it is recorded.
+	AcceptLateIrrigationCommandAck(ctx context.Context, arg AcceptLateIrrigationCommandAckParams) (IrrigationCommand, error)
 	AssignDeviceToGroup(ctx context.Context, arg AssignDeviceToGroupParams) (Device, error)
 	BanUser(ctx context.Context, arg BanUserParams) (User, error)
 	BlockAllSessionsForUser(ctx context.Context, userID int64) error
@@ -60,9 +63,15 @@ type Querier interface {
 	// the previous owner's group or map position.
 	DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error)
 	ExistsActiveIrrigationAction(ctx context.Context, deviceID int64) (bool, error)
+	// Whether any sensor of the controller is watering right now, by the
+	// server's record or by what an online sensor itself reports.
+	ExistsActiveIrrigationForController(ctx context.Context, controllerDeviceID sql.NullInt64) (bool, error)
 	ExistsPendingIrrigationCommand(ctx context.Context, deviceID int64) (bool, error)
 	FailStaleControllerOta(ctx context.Context, olderThan sql.NullTime) ([]ControllerDevice, error)
 	FailTimedOutCommands(ctx context.Context) error
+	// Closes the device's running irrigation without a STOP command: the device
+	// said it is no longer irrigating, or it can't be reached any more.
+	FinishActiveIrrigationActionByDevice(ctx context.Context, arg FinishActiveIrrigationActionByDeviceParams) ([]IrrigationAction, error)
 	GetActiveIrrigationActionByDevice(ctx context.Context, deviceID int64) (IrrigationAction, error)
 	GetControllerDevice(ctx context.Context, argUuid uuid.UUID) (ControllerDevice, error)
 	GetControllerDeviceByID(ctx context.Context, id int64) (ControllerDevice, error)
@@ -109,7 +118,11 @@ type Querier interface {
 	LinkDeviceToControllerDeviceByQrToken(ctx context.Context, arg LinkDeviceToControllerDeviceByQrTokenParams) (Device, error)
 	LinkDeviceToUserControllerByQrToken(ctx context.Context, arg LinkDeviceToUserControllerByQrTokenParams) (Device, error)
 	LinkIrrigationCommandAction(ctx context.Context, arg LinkIrrigationCommandActionParams) (IrrigationCommand, error)
-	ListActiveScheduledIrrigationActions(ctx context.Context) ([]ListActiveScheduledIrrigationActionsRow, error)
+	// Every irrigation still running, with what the completion job needs to
+	// decide whether to stop it: the duration it was started with (kept on the
+	// action, so it survives its schedule being deleted) and, when it came from
+	// a HUMIDITY schedule that still exists, the moisture target.
+	ListActiveIrrigationActions(ctx context.Context) ([]ListActiveIrrigationActionsRow, error)
 	ListAutoUpdateCandidates(ctx context.Context) ([]ControllerDevice, error)
 	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
 	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)

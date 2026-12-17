@@ -238,6 +238,15 @@ func (s *deviceService) UnlinkDeviceFromControllerDevice(ctx context.Context, de
 		if err != nil {
 			return err
 		}
+		// Its broker account goes below, so no STOP could reach it after
+		// this: an open valve would stay open. The user stops it first.
+		active, err := q.ExistsActiveIrrigationAction(ctx, device.ID)
+		if err != nil {
+			return err
+		}
+		if active || (device.IsOnline && device.IsIrrigating) {
+			return ErrStopIrrigationFirst
+		}
 		// What the previous owner configured must not follow the sensor to
 		// its next owner: their schedules would keep watering someone
 		// else's garden.

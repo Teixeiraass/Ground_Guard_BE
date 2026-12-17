@@ -12,6 +12,46 @@ import (
 	"github.com/google/uuid"
 )
 
+const acceptLateIrrigationCommandAck = `-- name: AcceptLateIrrigationCommandAck :one
+UPDATE irrigation_commands
+SET
+    status = $2,
+    error_message = $3,
+    processed_at = now()
+WHERE uuid = $1 AND status = 'TIMEOUT'
+RETURNING id, uuid, device_id, user_id, action, duration_seconds, status, error_message, requested_at, processed_at, created_at, irrigation_action_id, controller_device_id, schedule_id
+`
+
+type AcceptLateIrrigationCommandAckParams struct {
+	Uuid         uuid.UUID      `json:"uuid"`
+	Status       string         `json:"status"`
+	ErrorMessage sql.NullString `json:"error_message"`
+}
+
+// The device answered after the command was already marked TIMEOUT. Its
+// answer is still the truth about the valve, so it is recorded.
+func (q *Queries) AcceptLateIrrigationCommandAck(ctx context.Context, arg AcceptLateIrrigationCommandAckParams) (IrrigationCommand, error) {
+	row := q.db.QueryRowContext(ctx, acceptLateIrrigationCommandAck, arg.Uuid, arg.Status, arg.ErrorMessage)
+	var i IrrigationCommand
+	err := row.Scan(
+		&i.ID,
+		&i.Uuid,
+		&i.DeviceID,
+		&i.UserID,
+		&i.Action,
+		&i.DurationSeconds,
+		&i.Status,
+		&i.ErrorMessage,
+		&i.RequestedAt,
+		&i.ProcessedAt,
+		&i.CreatedAt,
+		&i.IrrigationActionID,
+		&i.ControllerDeviceID,
+		&i.ScheduleID,
+	)
+	return i, err
+}
+
 const createIrrigationCommand = `-- name: CreateIrrigationCommand :one
 INSERT INTO irrigation_commands (
     device_id,

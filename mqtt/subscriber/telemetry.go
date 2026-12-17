@@ -45,6 +45,10 @@ type IrrigationEventPayload struct {
 const (
 	IrrigationActionActive   = "ATIVO"
 	IrrigationActionFinished = "FINALIZADO"
+
+	// stateCloseMinAgeSeconds: an irrigation younger than this is not closed
+	// by a "not irrigating" state report, which may be older than its START.
+	stateCloseMinAgeSeconds = 20
 )
 
 func NewTelemetrySubscriber(
@@ -302,7 +306,10 @@ func (s *TelemetrySubscriber) HandleEvent(ctx context.Context, topic string, pay
 		return err
 	}
 
-	if command.Status != "PENDING" {
+	// TIMEOUT is only the server giving up waiting: an answer that arrives
+	// later still says what the valve did, and dropping it left an open
+	// valve with no record that STOP could close.
+	if command.Status != "PENDING" && command.Status != "TIMEOUT" {
 		return nil
 	}
 
@@ -315,14 +322,20 @@ func (s *TelemetrySubscriber) HandleEvent(ctx context.Context, topic string, pay
 		return fmt.Errorf("device mismatch")
 	}
 
-	command, err = s.store.UpdateIrrigationCommandStatus(ctx, db.UpdateIrrigationCommandStatusParams{
-		Uuid:   command.Uuid,
-		Status: event.Status,
-		ErrorMessage: sql.NullString{
-			String: event.Error,
-			Valid:  event.Error != "",
-		},
-	})
+	ackErr := sql.NullString{String: event.Error, Valid: event.Error != ""}
+	if command.Status == "TIMEOUT" {
+		command, err = s.store.AcceptLateIrrigationCommandAck(ctx, db.AcceptLateIrrigationCommandAckParams{
+			Uuid: command.Uuid, Status: event.Status, ErrorMessage: ackErr,
+		})
+	} else {
+		command, err = s.store.UpdateIrrigationCommandStatus(ctx, db.UpdateIrrigationCommandStatusParams{
+			Uuid: command.Uuid, Status: event.Status, ErrorMessage: ackErr,
+		})
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		// The timeout job or a duplicate delivery got there first.
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("failed to update command: %w", err)
 	}
@@ -346,6 +359,11 @@ func (s *TelemetrySubscriber) HandleEvent(ctx context.Context, topic string, pay
 			TriggerType:     triggerType,
 			ScheduleID:      command.ScheduleID,
 		})
+		if _, dup := util.UniqueViolation(err); dup {
+			// Already recorded as running (one active row per device):
+			// attach this command to it instead of opening a second one.
+			action, err = s.store.GetActiveIrrigationActionByDevice(ctx, device.ID)
+		}
 		if err != nil {
 			return fmt.Errorf("failed to create irrigation action: %w", err)
 		}
@@ -362,6 +380,10 @@ func (s *TelemetrySubscriber) HandleEvent(ctx context.Context, topic string, pay
 		}
 	case "STOP":
 		action, err := s.store.GetActiveIrrigationActionByDevice(ctx, device.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			// Already closed by the device's own state report.
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -460,13 +482,28 @@ func (s *TelemetrySubscriber) HandleState(ctx context.Context, topic string, pay
 		return controllerErr
 	}
 
-	_, err := s.store.UpdateDeviceState(ctx, db.UpdateDeviceStateParams{
+	updatedDevice, err := s.store.UpdateDeviceState(ctx, db.UpdateDeviceStateParams{
 		DeviceUid:    deviceUID,
 		IsIrrigating: state.IsIrrigating,
 		IsOnline:     isOnline,
 	})
 	if err != nil {
 		return err
+	}
+
+	// An online sensor saying it is not irrigating closes the running
+	// record: it stopped on its own (firmware safety limit, reboot) or its
+	// STOP answer was lost. The minimum age keeps a late state message from
+	// closing an irrigation that has just started. An offline sensor says
+	// nothing about the valve, so its record stays as it is.
+	if isOnline && !state.IsIrrigating {
+		if _, err := s.store.FinishActiveIrrigationActionByDevice(ctx, db.FinishActiveIrrigationActionByDeviceParams{
+			DeviceID:      updatedDevice.ID,
+			ErrorMessage:  sql.NullString{String: "Encerrada pelo estado informado pelo dispositivo", Valid: true},
+			MinAgeSeconds: stateCloseMinAgeSeconds,
+		}); err != nil {
+			return fmt.Errorf("close finished irrigation: %w", err)
+		}
 	}
 
 	userID, err := s.store.GetDeviceUserIDByUID(ctx, deviceUID)

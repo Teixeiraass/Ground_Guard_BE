@@ -354,6 +354,7 @@ func TestUnlinkingControllerLeavesNothingOfThePreviousOwner(t *testing.T) {
 
 	gomock.InOrder(
 		store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), gomock.Any()).Return(controller, nil),
+		store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), id).Return(false, nil),
 		// Schedules go while the sensors are still attached (the query
 		// finds them through the controller).
 		store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), id).Return(nil),
@@ -528,6 +529,7 @@ func TestUnlinkingSensorRemovesSchedulesAndBrokerAccount(t *testing.T) {
 	creds := &recordingCreds{}
 	id := uuid.New()
 	store.EXPECT().UnlinkDeviceFromUserController(gomock.Any(), gomock.Any()).Return(db.Device{ID: 5, Uuid: id, DeviceUid: sensorUID}, nil)
+	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), int64(5)).Return(false, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForDevice(gomock.Any(), int64(5)).Return(nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), sensorUID).Return(nil)
 
@@ -541,11 +543,52 @@ func TestUnlinkFailsIfCredentialResetFails(t *testing.T) {
 	store := mockdb.NewMockStore(ctrl)
 	mockdb.ExpectTx(store)
 	store.EXPECT().UnlinkDeviceFromUserController(gomock.Any(), gomock.Any()).Return(db.Device{ID: 5, DeviceUid: sensorUID}, nil)
+	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), int64(5)).Return(false, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForDevice(gomock.Any(), int64(5)).Return(nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(errors.New("db down"))
 
 	_, err := service.NewDeviceService(store, &recordingCreds{}).UnlinkDeviceFromControllerDevice(context.Background(), uuid.New(), 42)
 	require.Error(t, err)
+}
+
+// Unlinking revokes the sensor's broker account, after which no STOP can
+// reach it: while it is irrigating the unlink is refused and nothing changes.
+func TestUnlinkingIrrigatingSensorIsRefused(t *testing.T) {
+	for name, device := range map[string]db.Device{
+		"active record":          {ID: 5, DeviceUid: sensorUID},
+		"device says irrigating": {ID: 5, DeviceUid: sensorUID, IsOnline: true, IsIrrigating: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			store := mockdb.NewMockStore(ctrl)
+			mockdb.ExpectTx(store)
+			creds := &recordingCreds{}
+			store.EXPECT().UnlinkDeviceFromUserController(gomock.Any(), gomock.Any()).Return(device, nil)
+			store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), int64(5)).Return(!device.IsIrrigating, nil)
+			store.EXPECT().DeleteIrrigationSchedulesForDevice(gomock.Any(), gomock.Any()).Times(0)
+
+			_, err := service.NewDeviceService(store, creds).UnlinkDeviceFromControllerDevice(context.Background(), uuid.New(), 42)
+			require.ErrorIs(t, err, service.ErrStopIrrigationFirst)
+			require.Empty(t, creds.deleted)
+		})
+	}
+}
+
+func TestUnlinkingControllerWithIrrigatingSensorIsRefused(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	creds := &recordingCreds{}
+	controller := db.ControllerDevice{ID: 9, Uuid: uuid.New(), ControllerDeviceUid: controllerUID}
+	id := sql.NullInt64{Int64: 9, Valid: true}
+
+	store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), id).Return(true, nil)
+	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), gomock.Any()).Times(0)
+
+	_, err := newControllerService(store, creds).UnlinkControllerDeviceFromUser(context.Background(), controller.Uuid, 42)
+	require.ErrorIs(t, err, service.ErrStopIrrigationFirst)
+	require.Empty(t, creds.deleted)
 }
 
 // ---- Atomicity ----
@@ -562,6 +605,7 @@ func TestUnlinkingControllerFailsAsAWholeWhenTheBrokerIsUnavailable(t *testing.T
 	id := sql.NullInt64{Int64: 9, Valid: true}
 
 	store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), id).Return(false, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), id).Return(nil)
 	store.EXPECT().DetachDevicesFromController(gomock.Any(), id).Return(nil, nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), controllerUID).Return(nil)

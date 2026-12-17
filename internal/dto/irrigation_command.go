@@ -8,7 +8,7 @@ import (
 type CreateIrrigationCommandRequest struct {
 	DeviceID string `json:"device_id" binding:"required"`
 	Action   string `json:"action" binding:"required,oneof=START STOP"`
-	Duration *int32 `json:"duration,omitempty"`
+	Duration *int32 `json:"duration,omitempty" binding:"omitempty,min=1,max=21600"`
 }
 
 type CreateIrrigationCommandResponse struct {

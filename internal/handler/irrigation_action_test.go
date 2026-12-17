@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
+
 	mockdb "github.com/Teixeiraass/ground_guard_be/db/mock"
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
@@ -501,6 +503,114 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			},
 		},
 		{
+			// status still says "ativo" from the last telemetry, but the
+			// broker reported the sensor offline: the command could only
+			// time out.
+			name: "ConflictOffline",
+			body: gin.H{
+				"device_id": "" + device.Uuid.String(),
+				"action":    "START",
+			},
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, user.Username, user.ID, user.Uuid, time.Minute)
+			},
+			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+				offlineDevice := device
+				offlineDevice.IsOnline = false
+				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(offlineDevice, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
+				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusConflict, recorder.Code)
+				require.Contains(t, recorder.Body.String(), "device_offline")
+			},
+		},
+		{
+			// Two taps at once: both pass the pending check, the second
+			// insert hits the one-pending-per-device index.
+			name: "ConflictDoubleTap",
+			body: gin.H{
+				"device_id": "" + device.Uuid.String(),
+				"action":    "START",
+			},
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, user.Username, user.ID, user.Uuid, time.Minute)
+			},
+			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).
+					Return(db.IrrigationCommand{}, &pq.Error{Code: "23505", Constraint: "irrigation_commands_one_pending_per_device"})
+				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusConflict, recorder.Code)
+			},
+		},
+		{
+			// No duration: the server still gives the irrigation an end,
+			// so a lost STOP can't leave the valve open for hours.
+			name: "DefaultDuration",
+			body: gin.H{
+				"device_id": "" + device.Uuid.String(),
+				"action":    "START",
+			},
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, user.Username, user.ID, user.Uuid, time.Minute)
+			},
+			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Eq(db.CreateIrrigationCommandParams{
+					DeviceID:        device.ID,
+					UserID:          user.ID,
+					Action:          "START",
+					DurationSeconds: sql.NullInt32{Int32: 1800, Valid: true},
+				})).Return(db.IrrigationCommand{Uuid: commandUUID, Action: "START", Status: "PENDING"}, nil)
+				mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
+				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Return(nil)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusCreated, recorder.Code)
+			},
+		},
+		{
+			// The device says it is irrigating although the server has no
+			// active record (its START answer was lost): STOP must work.
+			name: "StopWithoutRecordWhenDeviceIrrigating",
+			body: gin.H{
+				"device_id": "" + device.Uuid.String(),
+				"action":    "STOP",
+			},
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, user.Username, user.ID, user.Uuid, time.Minute)
+			},
+			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+				irrigating := device
+				irrigating.IsIrrigating = true
+				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(irrigating, nil)
+				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
+				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Eq(db.CreateIrrigationCommandParams{
+					DeviceID: device.ID,
+					UserID:   user.ID,
+					Action:   "STOP",
+				})).Return(db.IrrigationCommand{Uuid: commandUUID, Action: "STOP", Status: "PENDING"}, nil)
+				mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
+				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Return(nil)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusCreated, recorder.Code)
+			},
+		},
+		{
 			name: "MQTTFailure",
 			body: gin.H{
 				"device_id": "" + device.Uuid.String(),
@@ -613,6 +723,7 @@ func randomIrrigationCommandDevice(userID int64) db.Device {
 		DeviceUid:          util.RandomString(10),
 		Name:               util.RandomString(6),
 		Status:             "ativo",
+		IsOnline:           true,
 		ControllerDeviceID: sql.NullInt64{Int64: userID, Valid: true},
 	}
 }

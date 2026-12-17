@@ -309,6 +309,10 @@ func (server *Server) UnlinkDeviceFromUser(ctx *gin.Context) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
+		if errors.Is(err, service.ErrStopIrrigationFirst) {
+			ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "irrigation_active"})
+			return
+		}
 		serverError(ctx, err)
 		return
 	}

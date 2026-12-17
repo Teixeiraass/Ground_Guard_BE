@@ -420,6 +420,15 @@ func (s *controllerDeviceService) UnlinkControllerDeviceFromUser(ctx context.Con
 		}
 
 		id := sql.NullInt64{Int64: controllerDevice.ID, Valid: true}
+		// Same reason as for a single sensor: once the accounts are
+		// revoked an open valve can no longer be closed from here.
+		irrigating, err := q.ExistsActiveIrrigationForController(ctx, id)
+		if err != nil {
+			return err
+		}
+		if irrigating {
+			return ErrStopIrrigationFirst
+		}
 		// Schedules first: the query finds them through the sensors that
 		// are still attached at this point.
 		if err := q.DeleteIrrigationSchedulesForController(ctx, id); err != nil {

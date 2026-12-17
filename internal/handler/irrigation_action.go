@@ -48,6 +48,10 @@ func (server *Server) CreateIrrigationCommand(ctx *gin.Context) {
 			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
+		if errors.Is(err, service.ErrDeviceOffline) {
+			ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "device_offline"})
+			return
+		}
 		if errors.Is(err, service.ErrDeviceInactive) ||
 			errors.Is(err, service.ErrDeviceHasPendingCommand) ||
 			errors.Is(err, service.ErrDeviceAlreadyIrrigating) ||

@@ -12,23 +12,58 @@ INSERT INTO irrigation_actions (
 )
 RETURNING *;
 
--- name: ListActiveScheduledIrrigationActions :many
+-- name: ListActiveIrrigationActions :many
+-- Every irrigation still running, with what the completion job needs to
+-- decide whether to stop it: the duration it was started with (kept on the
+-- action, so it survives its schedule being deleted) and, when it came from
+-- a HUMIDITY schedule that still exists, the moisture target.
 SELECT
     ia.id                   AS id,
     ia.uuid                 AS uuid,
     ia.device_id            AS device_id,
     ia.user_id              AS user_id,
     ia.started_at           AS started_at,
-    isch.id                 AS schedule_id,
+    ia.duration_seconds     AS duration_seconds,
+    ia.schedule_id          AS schedule_id,
     isch.irrigation_mode    AS irrigation_mode,
     isch.moisture_threshold AS moisture_threshold,
-    isch.duration_seconds   AS schedule_duration_seconds,
     d.uuid                  AS device_uuid,
+    d.is_online             AS device_is_online,
     d.soil_moisture         AS soil_moisture
 FROM irrigation_actions ia
-JOIN irrigation_schedules isch ON isch.id = ia.schedule_id
+LEFT JOIN irrigation_schedules isch ON isch.id = ia.schedule_id
 JOIN devices d ON d.id = ia.device_id
-WHERE ia.status = 'ATIVO' AND ia.schedule_id IS NOT NULL;
+WHERE ia.status = 'ATIVO';
+
+-- name: FinishActiveIrrigationActionByDevice :many
+-- Closes the device's running irrigation without a STOP command: the device
+-- said it is no longer irrigating, or it can't be reached any more.
+UPDATE irrigation_actions
+SET
+    status = 'FINALIZADO',
+    finished_at = now(),
+    duration_seconds = GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at)))::int,
+    error_message = sqlc.narg(error_message)::text
+WHERE device_id = sqlc.arg(device_id)
+  AND status = 'ATIVO'
+  AND started_at <= now() - make_interval(secs => sqlc.arg(min_age_seconds)::int)
+RETURNING *;
+
+-- name: ExistsActiveIrrigationForController :one
+-- Whether any sensor of the controller is watering right now, by the
+-- server's record or by what an online sensor itself reports.
+SELECT EXISTS (
+    SELECT 1
+    FROM devices d
+    WHERE d.controller_device_id = $1
+      AND (
+        (d.is_online AND d.is_irrigating)
+        OR EXISTS (
+          SELECT 1 FROM irrigation_actions ia
+          WHERE ia.device_id = d.id AND ia.status = 'ATIVO'
+        )
+      )
+);
 
 -- name: GetIrrigationAction :one
 SELECT * FROM irrigation_actions
@@ -37,7 +72,7 @@ WHERE uuid = $1 LIMIT 1;
 -- name: GetActiveIrrigationActionByDevice :one
 SELECT *
 FROM irrigation_actions
-WHERE device_id = $1
+WHERE device_id = sqlc.arg(device_id)
 AND status = 'ATIVO'
 LIMIT 1;
 

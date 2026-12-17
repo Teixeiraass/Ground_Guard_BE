@@ -39,6 +39,7 @@ func TestProcessDueIrrigationSchedulesFiresMatchingScheduleOnce(t *testing.T) {
 		Uuid:      uuid.New(),
 		DeviceUid: "AABBCCDDEEFF",
 		Status:    "ativo",
+		IsOnline:  true,
 	}
 	schedule := db.IrrigationSchedule{
 		ID:              1,
@@ -119,20 +120,22 @@ func TestProcessScheduledIrrigationCompletionStopsExpiredDurationAction(t *testi
 		Uuid:      uuid.New(),
 		DeviceUid: "AABBCCDDEEFF",
 		Status:    "ativo",
+		IsOnline:  true,
 	}
-	row := db.ListActiveScheduledIrrigationActionsRow{
-		ID:                      1,
-		DeviceID:                device.ID,
-		UserID:                  42,
-		StartedAt:               time.Now().Add(-2 * time.Minute),
-		ScheduleID:              5,
-		IrrigationMode:          "DURATION",
-		ScheduleDurationSeconds: 60,
-		DeviceUuid:              device.Uuid,
+	row := db.ListActiveIrrigationActionsRow{
+		ID:              1,
+		DeviceID:        device.ID,
+		UserID:          42,
+		StartedAt:       time.Now().Add(-2 * time.Minute),
+		ScheduleID:      sql.NullInt64{Int64: 5, Valid: true},
+		IrrigationMode:  sql.NullString{String: "DURATION", Valid: true},
+		DurationSeconds: sql.NullInt32{Int32: 60, Valid: true},
+		DeviceUuid:      device.Uuid,
+		DeviceIsOnline:  true,
 	}
 	command := db.IrrigationCommand{Uuid: uuid.New(), Action: "STOP"}
 
-	store.EXPECT().ListActiveScheduledIrrigationActions(gomock.Any()).Return([]db.ListActiveScheduledIrrigationActionsRow{row}, nil)
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
 	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
 	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(true, nil)
@@ -140,7 +143,7 @@ func TestProcessScheduledIrrigationCompletionStopsExpiredDurationAction(t *testi
 		DeviceID:   device.ID,
 		UserID:     row.UserID,
 		Action:     "STOP",
-		ScheduleID: sql.NullInt64{Int64: row.ScheduleID, Valid: true},
+		ScheduleID: row.ScheduleID,
 	})).Return(command, nil)
 	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
 	mqttClient.EXPECT().Publish("ground-guard/devices/AABBCCDDEEFF/commands", gomock.Any()).Return(nil)
@@ -162,22 +165,24 @@ func TestProcessScheduledIrrigationCompletionStopsOnHumidityThresholdBeforeCap(t
 		Uuid:      uuid.New(),
 		DeviceUid: "AABBCCDDEEFF",
 		Status:    "ativo",
+		IsOnline:  true,
 	}
-	row := db.ListActiveScheduledIrrigationActionsRow{
-		ID:                      1,
-		DeviceID:                device.ID,
-		UserID:                  42,
-		StartedAt:               time.Now(), // just started, nowhere near the safety-cap duration
-		ScheduleID:              5,
-		IrrigationMode:          "HUMIDITY",
-		MoistureThreshold:       sql.NullInt32{Int32: 50, Valid: true},
-		ScheduleDurationSeconds: 600,
-		DeviceUuid:              device.Uuid,
-		SoilMoisture:            sql.NullInt32{Int32: 60, Valid: true}, // already above threshold
+	row := db.ListActiveIrrigationActionsRow{
+		ID:                1,
+		DeviceID:          device.ID,
+		UserID:            42,
+		StartedAt:         time.Now(), // just started, nowhere near the safety-cap duration
+		ScheduleID:        sql.NullInt64{Int64: 5, Valid: true},
+		IrrigationMode:    sql.NullString{String: "HUMIDITY", Valid: true},
+		MoistureThreshold: sql.NullInt32{Int32: 50, Valid: true},
+		DurationSeconds:   sql.NullInt32{Int32: 600, Valid: true},
+		DeviceUuid:        device.Uuid,
+		DeviceIsOnline:    true,
+		SoilMoisture:      sql.NullInt32{Int32: 60, Valid: true}, // already above threshold
 	}
 	command := db.IrrigationCommand{Uuid: uuid.New(), Action: "STOP"}
 
-	store.EXPECT().ListActiveScheduledIrrigationActions(gomock.Any()).Return([]db.ListActiveScheduledIrrigationActionsRow{row}, nil)
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
 	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
 	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(true, nil)
@@ -185,7 +190,7 @@ func TestProcessScheduledIrrigationCompletionStopsOnHumidityThresholdBeforeCap(t
 		DeviceID:   device.ID,
 		UserID:     row.UserID,
 		Action:     "STOP",
-		ScheduleID: sql.NullInt64{Int64: row.ScheduleID, Valid: true},
+		ScheduleID: row.ScheduleID,
 	})).Return(command, nil)
 	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
 	mqttClient.EXPECT().Publish("ground-guard/devices/AABBCCDDEEFF/commands", gomock.Any()).Return(nil)
@@ -291,4 +296,129 @@ func TestProcessUpcomingIrrigationNotificationsSkipsOutsideWindow(t *testing.T) 
 func weekdayList(day time.Weekday) string {
 	days := []string{"0", "1", "2", "3", "4", "5", "6"}
 	return days[int(day)]
+}
+
+// A manual irrigation (no schedule) is stopped by the same job once the
+// duration it was started with has passed: before, only scheduled ones were,
+// and a manual START ran until the firmware's 6h limit.
+func TestProcessScheduledIrrigationCompletionStopsExpiredManualAction(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	device := db.Device{ID: 10, Uuid: uuid.New(), DeviceUid: "AABBCCDDEEFF", Status: "ativo", IsOnline: true}
+	row := db.ListActiveIrrigationActionsRow{
+		ID:              1,
+		DeviceID:        device.ID,
+		UserID:          42,
+		StartedAt:       time.Now().Add(-6 * time.Minute),
+		DurationSeconds: sql.NullInt32{Int32: 300, Valid: true},
+		DeviceUuid:      device.Uuid,
+		DeviceIsOnline:  true,
+	}
+
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
+	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
+	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
+	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(true, nil)
+	store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Eq(db.CreateIrrigationCommandParams{
+		DeviceID: device.ID,
+		UserID:   row.UserID,
+		Action:   "STOP",
+	})).Return(db.IrrigationCommand{Uuid: uuid.New(), Action: "STOP"}, nil)
+	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
+	mqttClient.EXPECT().Publish("ground-guard/devices/AABBCCDDEEFF/commands", gomock.Any()).Return(nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessScheduledIrrigationCompletion(context.Background()))
+}
+
+// An irrigation still inside its duration is left alone.
+func TestProcessScheduledIrrigationCompletionKeepsRunningAction(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	row := db.ListActiveIrrigationActionsRow{
+		ID:              1,
+		DeviceID:        10,
+		UserID:          42,
+		StartedAt:       time.Now().Add(-1 * time.Minute),
+		DurationSeconds: sql.NullInt32{Int32: 300, Valid: true},
+		DeviceUuid:      uuid.New(),
+		DeviceIsOnline:  true,
+	}
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessScheduledIrrigationCompletion(context.Background()))
+}
+
+// An offline device can't get a STOP: the record is closed so the sensor
+// isn't stuck as "irrigating", and the user is told to check the valve.
+func TestProcessScheduledIrrigationCompletionClosesOfflineDevice(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	device := db.Device{ID: 10, Uuid: uuid.New(), DeviceUid: "AABBCCDDEEFF", Name: "Horta", Status: "ativo"}
+	row := db.ListActiveIrrigationActionsRow{
+		ID:              1,
+		DeviceID:        device.ID,
+		UserID:          42,
+		StartedAt:       time.Now().Add(-10 * time.Minute),
+		DurationSeconds: sql.NullInt32{Int32: 300, Valid: true},
+		DeviceUuid:      device.Uuid,
+		DeviceIsOnline:  false,
+	}
+
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
+	store.EXPECT().FinishActiveIrrigationActionByDevice(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, arg db.FinishActiveIrrigationActionByDeviceParams) ([]db.IrrigationAction, error) {
+			require.Equal(t, device.ID, arg.DeviceID)
+			require.Zero(t, arg.MinAgeSeconds)
+			return []db.IrrigationAction{{ID: row.ID}}, nil
+		})
+	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
+	store.EXPECT().ListNotificationPreferencesByUser(gomock.Any(), row.UserID).Return(nil, nil)
+	store.EXPECT().CreateNotification(gomock.Any(), gomock.Any()).Return(db.Notification{}, nil)
+	store.EXPECT().ListPushTokensByUser(gomock.Any(), row.UserID).Return(nil, nil).AnyTimes()
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessScheduledIrrigationCompletion(context.Background()))
+}
+
+// A STOP already waiting for its answer is the normal state between ticks,
+// not an error.
+func TestProcessScheduledIrrigationCompletionIgnoresPendingStop(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	device := db.Device{ID: 10, Uuid: uuid.New(), DeviceUid: "AABBCCDDEEFF", Status: "ativo", IsOnline: true}
+	row := db.ListActiveIrrigationActionsRow{
+		ID:              1,
+		DeviceID:        device.ID,
+		UserID:          42,
+		StartedAt:       time.Now().Add(-10 * time.Minute),
+		DurationSeconds: sql.NullInt32{Int32: 300, Valid: true},
+		DeviceUuid:      device.Uuid,
+		DeviceIsOnline:  true,
+	}
+
+	store.EXPECT().ListActiveIrrigationActions(gomock.Any()).Return([]db.ListActiveIrrigationActionsRow{row}, nil)
+	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
+	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(true, nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessScheduledIrrigationCompletion(context.Background()))
 }

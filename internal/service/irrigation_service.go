@@ -16,12 +16,18 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/publisher"
+	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/google/uuid"
 )
 
 // irrigationScheduleLeadTime is how far in advance a user is warned before
 // an irrigation schedule fires automatically.
 const irrigationScheduleLeadTime = 5 * time.Minute
+
+// defaultManualIrrigationSeconds is how long a START without a duration
+// runs. Every irrigation has an end the server enforces: without one, a
+// lost STOP left the valve open until the firmware's 6h safety limit.
+const defaultManualIrrigationSeconds int32 = 30 * 60
 
 type IrrigationService interface {
 	CreateIrrigationCommand(ctx context.Context, req dto.CreateIrrigationCommandRequest, userID int64) (*db.IrrigationCommand, error)
@@ -88,6 +94,11 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 	if !strings.EqualFold(strings.TrimSpace(device.Status), "ativo") {
 		return nil, ErrDeviceInactive
 	}
+	// status only tracks the last telemetry; is_online is what the broker
+	// says now. A command to an offline sensor can only time out.
+	if !device.IsOnline {
+		return nil, ErrDeviceOffline
+	}
 
 	pending, err := s.store.ExistsPendingIrrigationCommand(ctx, device.ID)
 	if err != nil {
@@ -103,20 +114,26 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 		return nil, err
 	}
 
-	switch action {
-	case "START":
-		if active {
-			return nil, ErrDeviceAlreadyIrrigating
-		}
-	case "STOP":
-		if !active {
-			return nil, ErrDeviceNotIrrigating
-		}
-	}
+	// The device's own report counts too: if an answer was lost the server
+	// may have no active record while the valve is open, and STOP must
+	// still be possible then.
+	irrigating := active || device.IsIrrigating
 
 	var durationSeconds sql.NullInt32
-	if duration != nil {
-		durationSeconds = sql.NullInt32{Int32: *duration, Valid: true}
+	switch action {
+	case "START":
+		if irrigating {
+			return nil, ErrDeviceAlreadyIrrigating
+		}
+		seconds := defaultManualIrrigationSeconds
+		if duration != nil && *duration > 0 {
+			seconds = *duration
+		}
+		durationSeconds = sql.NullInt32{Int32: seconds, Valid: true}
+	case "STOP":
+		if !irrigating {
+			return nil, ErrDeviceNotIrrigating
+		}
 	}
 
 	command, err := s.store.CreateIrrigationCommand(ctx, db.CreateIrrigationCommandParams{
@@ -127,6 +144,10 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 		ScheduleID:      scheduleID,
 	})
 	if err != nil {
+		// Another request got its command in first (double tap).
+		if _, ok := util.UniqueViolation(err); ok {
+			return nil, ErrDeviceHasPendingCommand
+		}
 		return nil, err
 	}
 
@@ -695,27 +716,43 @@ func (s *irrigationService) ProcessUpcomingIrrigationNotifications(ctx context.C
 	return firstErr
 }
 
-// ProcessScheduledIrrigationCompletion stops active irrigation actions that
-// were started by a schedule once their duration cap elapses (DURATION mode,
-// or the safety cap for HUMIDITY mode) or, for HUMIDITY mode, once the
-// device's reported soil moisture reaches the schedule's target threshold.
+// ProcessScheduledIrrigationCompletion stops every running irrigation, manual
+// or scheduled, once the duration it was started with has elapsed or, for a
+// HUMIDITY schedule, once the soil reaches the schedule's target. The
+// duration lives on the action itself, so an irrigation whose schedule was
+// deleted meanwhile is still stopped.
+//
+// A device that is offline at that point can't receive a STOP: the record is
+// closed so the device isn't stuck as "irrigating", and the user is told. If
+// the valve is in fact still open, the device reports is_irrigating when it
+// reconnects and STOP is accepted again.
 func (s *irrigationService) ProcessScheduledIrrigationCompletion(ctx context.Context) error {
-	rows, err := s.store.ListActiveScheduledIrrigationActions(ctx)
+	rows, err := s.store.ListActiveIrrigationActions(ctx)
 	if err != nil {
 		return err
 	}
 
-	now := time.Now().In(time.Local)
+	now := time.Now()
 	var firstErr error
 
 	for _, row := range rows {
+		seconds := defaultManualIrrigationSeconds
+		if row.DurationSeconds.Valid && row.DurationSeconds.Int32 > 0 {
+			seconds = row.DurationSeconds.Int32
+		}
 		elapsed := now.Sub(row.StartedAt)
-		durationCap := time.Duration(row.ScheduleDurationSeconds) * time.Second
-		reachedThreshold := row.IrrigationMode == "HUMIDITY" &&
+		reachedThreshold := row.IrrigationMode.Valid && row.IrrigationMode.String == "HUMIDITY" &&
 			row.MoistureThreshold.Valid && row.SoilMoisture.Valid &&
 			row.SoilMoisture.Int32 >= row.MoistureThreshold.Int32
 
-		if elapsed < durationCap && !reachedThreshold {
+		if elapsed < time.Duration(seconds)*time.Second && !reachedThreshold {
+			continue
+		}
+
+		if !row.DeviceIsOnline {
+			if err := s.closeUnreachableIrrigation(ctx, row); err != nil {
+				firstErr = errors.Join(firstErr, err)
+			}
 			continue
 		}
 
@@ -725,12 +762,32 @@ func (s *irrigationService) ProcessScheduledIrrigationCompletion(ctx context.Con
 			continue
 		}
 
-		if _, err := s.fireIrrigationCommand(ctx, device, row.UserID, "STOP", nil, sql.NullInt64{Int64: row.ScheduleID, Valid: true}); err != nil {
+		_, err = s.fireIrrigationCommand(ctx, device, row.UserID, "STOP", nil, row.ScheduleID)
+		// A STOP already on its way is the expected state between ticks.
+		if err != nil && !errors.Is(err, ErrDeviceHasPendingCommand) {
 			firstErr = errors.Join(firstErr, err)
 		}
 	}
 
 	return firstErr
+}
+
+func (s *irrigationService) closeUnreachableIrrigation(ctx context.Context, row db.ListActiveIrrigationActionsRow) error {
+	closed, err := s.store.FinishActiveIrrigationActionByDevice(ctx, db.FinishActiveIrrigationActionByDeviceParams{
+		DeviceID:     row.DeviceID,
+		ErrorMessage: sql.NullString{String: "Dispositivo offline ao fim da irrigação", Valid: true},
+	})
+	if err != nil || len(closed) == 0 {
+		return err
+	}
+
+	device, err := s.store.GetDevice(ctx, row.DeviceUuid)
+	if err != nil {
+		return err
+	}
+	title := "Não foi possível desligar a irrigação"
+	body := fmt.Sprintf("%s ficou offline antes do fim da irrigação. Confira a válvula no local.", device.Name)
+	return s.notificationService.CreateAndDeliver(ctx, row.UserID, NotificationTypeAutoIrrigationStart, title, body)
 }
 
 // normalizeScheduleMode defaults an empty mode to DURATION and requires

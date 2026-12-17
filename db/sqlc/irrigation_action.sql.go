@@ -93,6 +93,89 @@ func (q *Queries) ExistsActiveIrrigationAction(ctx context.Context, deviceID int
 	return exists, err
 }
 
+const existsActiveIrrigationForController = `-- name: ExistsActiveIrrigationForController :one
+SELECT EXISTS (
+    SELECT 1
+    FROM devices d
+    WHERE d.controller_device_id = $1
+      AND (
+        (d.is_online AND d.is_irrigating)
+        OR EXISTS (
+          SELECT 1 FROM irrigation_actions ia
+          WHERE ia.device_id = d.id AND ia.status = 'ATIVO'
+        )
+      )
+)
+`
+
+// Whether any sensor of the controller is watering right now, by the
+// server's record or by what an online sensor itself reports.
+func (q *Queries) ExistsActiveIrrigationForController(ctx context.Context, controllerDeviceID sql.NullInt64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, existsActiveIrrigationForController, controllerDeviceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const finishActiveIrrigationActionByDevice = `-- name: FinishActiveIrrigationActionByDevice :many
+UPDATE irrigation_actions
+SET
+    status = 'FINALIZADO',
+    finished_at = now(),
+    duration_seconds = GREATEST(0, EXTRACT(EPOCH FROM (now() - started_at)))::int,
+    error_message = $1::text
+WHERE device_id = $2
+  AND status = 'ATIVO'
+  AND started_at <= now() - make_interval(secs => $3::int)
+RETURNING id, uuid, device_id, user_id, started_at, finished_at, duration_seconds, status, trigger_type, water_volume_ml, error_message, created_at, controller_device_id, schedule_id
+`
+
+type FinishActiveIrrigationActionByDeviceParams struct {
+	ErrorMessage  sql.NullString `json:"error_message"`
+	DeviceID      int64          `json:"device_id"`
+	MinAgeSeconds int32          `json:"min_age_seconds"`
+}
+
+// Closes the device's running irrigation without a STOP command: the device
+// said it is no longer irrigating, or it can't be reached any more.
+func (q *Queries) FinishActiveIrrigationActionByDevice(ctx context.Context, arg FinishActiveIrrigationActionByDeviceParams) ([]IrrigationAction, error) {
+	rows, err := q.db.QueryContext(ctx, finishActiveIrrigationActionByDevice, arg.ErrorMessage, arg.DeviceID, arg.MinAgeSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IrrigationAction{}
+	for rows.Next() {
+		var i IrrigationAction
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uuid,
+			&i.DeviceID,
+			&i.UserID,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.DurationSeconds,
+			&i.Status,
+			&i.TriggerType,
+			&i.WaterVolumeMl,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.ControllerDeviceID,
+			&i.ScheduleID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getActiveIrrigationActionByDevice = `-- name: GetActiveIrrigationActionByDevice :one
 SELECT id, uuid, device_id, user_id, started_at, finished_at, duration_seconds, status, trigger_type, water_volume_ml, error_message, created_at, controller_device_id, schedule_id
 FROM irrigation_actions
@@ -150,59 +233,66 @@ func (q *Queries) GetIrrigationAction(ctx context.Context, argUuid uuid.UUID) (I
 	return i, err
 }
 
-const listActiveScheduledIrrigationActions = `-- name: ListActiveScheduledIrrigationActions :many
+const listActiveIrrigationActions = `-- name: ListActiveIrrigationActions :many
 SELECT
     ia.id                   AS id,
     ia.uuid                 AS uuid,
     ia.device_id            AS device_id,
     ia.user_id              AS user_id,
     ia.started_at           AS started_at,
-    isch.id                 AS schedule_id,
+    ia.duration_seconds     AS duration_seconds,
+    ia.schedule_id          AS schedule_id,
     isch.irrigation_mode    AS irrigation_mode,
     isch.moisture_threshold AS moisture_threshold,
-    isch.duration_seconds   AS schedule_duration_seconds,
     d.uuid                  AS device_uuid,
+    d.is_online             AS device_is_online,
     d.soil_moisture         AS soil_moisture
 FROM irrigation_actions ia
-JOIN irrigation_schedules isch ON isch.id = ia.schedule_id
+LEFT JOIN irrigation_schedules isch ON isch.id = ia.schedule_id
 JOIN devices d ON d.id = ia.device_id
-WHERE ia.status = 'ATIVO' AND ia.schedule_id IS NOT NULL
+WHERE ia.status = 'ATIVO'
 `
 
-type ListActiveScheduledIrrigationActionsRow struct {
-	ID                      int64         `json:"id"`
-	Uuid                    uuid.UUID     `json:"uuid"`
-	DeviceID                int64         `json:"device_id"`
-	UserID                  int64         `json:"user_id"`
-	StartedAt               time.Time     `json:"started_at"`
-	ScheduleID              int64         `json:"schedule_id"`
-	IrrigationMode          string        `json:"irrigation_mode"`
-	MoistureThreshold       sql.NullInt32 `json:"moisture_threshold"`
-	ScheduleDurationSeconds int32         `json:"schedule_duration_seconds"`
-	DeviceUuid              uuid.UUID     `json:"device_uuid"`
-	SoilMoisture            sql.NullInt32 `json:"soil_moisture"`
+type ListActiveIrrigationActionsRow struct {
+	ID                int64          `json:"id"`
+	Uuid              uuid.UUID      `json:"uuid"`
+	DeviceID          int64          `json:"device_id"`
+	UserID            int64          `json:"user_id"`
+	StartedAt         time.Time      `json:"started_at"`
+	DurationSeconds   sql.NullInt32  `json:"duration_seconds"`
+	ScheduleID        sql.NullInt64  `json:"schedule_id"`
+	IrrigationMode    sql.NullString `json:"irrigation_mode"`
+	MoistureThreshold sql.NullInt32  `json:"moisture_threshold"`
+	DeviceUuid        uuid.UUID      `json:"device_uuid"`
+	DeviceIsOnline    bool           `json:"device_is_online"`
+	SoilMoisture      sql.NullInt32  `json:"soil_moisture"`
 }
 
-func (q *Queries) ListActiveScheduledIrrigationActions(ctx context.Context) ([]ListActiveScheduledIrrigationActionsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveScheduledIrrigationActions)
+// Every irrigation still running, with what the completion job needs to
+// decide whether to stop it: the duration it was started with (kept on the
+// action, so it survives its schedule being deleted) and, when it came from
+// a HUMIDITY schedule that still exists, the moisture target.
+func (q *Queries) ListActiveIrrigationActions(ctx context.Context) ([]ListActiveIrrigationActionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveIrrigationActions)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListActiveScheduledIrrigationActionsRow{}
+	items := []ListActiveIrrigationActionsRow{}
 	for rows.Next() {
-		var i ListActiveScheduledIrrigationActionsRow
+		var i ListActiveIrrigationActionsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Uuid,
 			&i.DeviceID,
 			&i.UserID,
 			&i.StartedAt,
+			&i.DurationSeconds,
 			&i.ScheduleID,
 			&i.IrrigationMode,
 			&i.MoistureThreshold,
-			&i.ScheduleDurationSeconds,
 			&i.DeviceUuid,
+			&i.DeviceIsOnline,
 			&i.SoilMoisture,
 		); err != nil {
 			return nil, err

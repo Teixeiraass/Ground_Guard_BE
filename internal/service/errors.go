@@ -23,6 +23,10 @@ var (
 	ErrDeviceHasPendingCommand = errors.New("device already has a pending command")
 	ErrDeviceAlreadyIrrigating = errors.New("device is already irrigating")
 	ErrDeviceNotIrrigating     = errors.New("device is not irrigating")
+	ErrDeviceOffline           = errors.New("device is offline, cannot send command")
+	// ErrStopIrrigationFirst: unlinking now would leave a valve open that
+	// nobody could close any more.
+	ErrStopIrrigationFirst = errors.New("stop the irrigation before unlinking the device")
 
 	ErrInvalidStartTime        = errors.New("start_time must use HH:MM format")
 	ErrGroupHasNoDevices       = errors.New("group has no devices")
