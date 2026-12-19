@@ -50,6 +50,9 @@ type Querier interface {
 	DeleteIrrigationCommand(ctx context.Context, argUuid uuid.UUID) error
 	DeleteIrrigationPreference(ctx context.Context, argUuid uuid.UUID) error
 	DeleteIrrigationPreferenceByDeviceId(ctx context.Context, deviceID int64) error
+	// What the previous owner set for the controller's sensors must not follow
+	// them to the next owner.
+	DeleteIrrigationPreferencesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
 	DeleteIrrigationSchedule(ctx context.Context, arg DeleteIrrigationScheduleParams) (uuid.UUID, error)
 	DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
 	DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error
@@ -139,6 +142,7 @@ type Querier interface {
 	ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error)
 	ListFaqs(ctx context.Context, arg ListFaqsParams) ([]Faq, error)
 	ListFirmwareReleases(ctx context.Context, arg ListFirmwareReleasesParams) ([]FirmwareRelease, error)
+	ListFlowRatesForDevices(ctx context.Context, deviceIds []int64) ([]ListFlowRatesForDevicesRow, error)
 	ListHelpContents(ctx context.Context, arg ListHelpContentsParams) ([]HelpContent, error)
 	ListHelpContentsByCategory(ctx context.Context, arg ListHelpContentsByCategoryParams) ([]HelpContent, error)
 	ListIrrigationAction(ctx context.Context, arg ListIrrigationActionParams) ([]IrrigationAction, error)

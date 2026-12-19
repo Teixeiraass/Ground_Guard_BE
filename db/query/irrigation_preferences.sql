@@ -6,9 +6,11 @@ INSERT INTO irrigation_preferences (
   dry_time_minutes,
   max_irrigations_per_day,
   start_hour,
-  end_hour
+  end_hour,
+  irrigation_duration_seconds,
+  flow_rate_ml_per_min
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7
+  $1, $2, $3, $4, $5, $6, $7, $8, $9
 ) RETURNING *;
 
 -- name: GetIrrigationPreference :one
@@ -36,6 +38,7 @@ SET
   max_irrigations_per_day = COALESCE(sqlc.narg('max_irrigations_per_day'), max_irrigations_per_day),
   start_hour = COALESCE(sqlc.narg('start_hour'), start_hour),
   end_hour = COALESCE(sqlc.narg('end_hour'), end_hour),
+  flow_rate_ml_per_min = COALESCE(sqlc.narg('flow_rate_ml_per_min'), flow_rate_ml_per_min),
   updated_at = now()
 WHERE uuid = sqlc.arg('uuid')
 RETURNING *;
@@ -45,3 +48,15 @@ DELETE FROM irrigation_preferences WHERE uuid = $1;
 
 -- name: DeleteIrrigationPreferenceByDeviceId :exec
 DELETE FROM irrigation_preferences WHERE device_id = $1;
+
+-- name: DeleteIrrigationPreferencesForController :exec
+-- What the previous owner set for the controller's sensors must not follow
+-- them to the next owner.
+DELETE FROM irrigation_preferences
+WHERE device_id IN (SELECT id FROM devices WHERE controller_device_id = $1);
+
+-- name: ListFlowRatesForDevices :many
+SELECT device_id, flow_rate_ml_per_min::int AS flow_rate_ml_per_min
+FROM irrigation_preferences
+WHERE device_id = ANY(sqlc.arg(device_ids)::bigint[])
+  AND flow_rate_ml_per_min IS NOT NULL;

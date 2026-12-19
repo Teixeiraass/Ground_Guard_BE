@@ -540,6 +540,20 @@ func (mr *MockStoreMockRecorder) DeleteIrrigationPreferenceByDeviceId(arg0, arg1
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationPreferenceByDeviceId", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationPreferenceByDeviceId), arg0, arg1)
 }
 
+// DeleteIrrigationPreferencesForController mocks base method.
+func (m *MockStore) DeleteIrrigationPreferencesForController(arg0 context.Context, arg1 sql.NullInt64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteIrrigationPreferencesForController", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteIrrigationPreferencesForController indicates an expected call of DeleteIrrigationPreferencesForController.
+func (mr *MockStoreMockRecorder) DeleteIrrigationPreferencesForController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationPreferencesForController", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationPreferencesForController), arg0, arg1)
+}
+
 // DeleteIrrigationSchedule mocks base method.
 func (m *MockStore) DeleteIrrigationSchedule(arg0 context.Context, arg1 db.DeleteIrrigationScheduleParams) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -1580,6 +1594,21 @@ func (m *MockStore) ListFirmwareReleases(arg0 context.Context, arg1 db.ListFirmw
 func (mr *MockStoreMockRecorder) ListFirmwareReleases(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFirmwareReleases", reflect.TypeOf((*MockStore)(nil).ListFirmwareReleases), arg0, arg1)
+}
+
+// ListFlowRatesForDevices mocks base method.
+func (m *MockStore) ListFlowRatesForDevices(arg0 context.Context, arg1 []int64) ([]db.ListFlowRatesForDevicesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListFlowRatesForDevices", arg0, arg1)
+	ret0, _ := ret[0].([]db.ListFlowRatesForDevicesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListFlowRatesForDevices indicates an expected call of ListFlowRatesForDevices.
+func (mr *MockStoreMockRecorder) ListFlowRatesForDevices(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListFlowRatesForDevices", reflect.TypeOf((*MockStore)(nil).ListFlowRatesForDevices), arg0, arg1)
 }
 
 // ListHelpContents mocks base method.

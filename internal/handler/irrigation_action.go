@@ -92,7 +92,7 @@ func (server *Server) ListIrrigationHistory(ctx *gin.Context) {
 		return
 	}
 
-	date, err := parseDateQuery(req.Date)
+	from, to, err := parseHistoryRange(req)
 	if err != nil {
 		ctx.JSON(http.StatusBadRequest, errorResponse(err))
 		return
@@ -105,7 +105,7 @@ func (server *Server) ListIrrigationHistory(ctx *gin.Context) {
 	}
 
 	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
-	actions, err := server.IrrigationService.ListIrrigationHistory(ctx, authPayload.UserID, date, deviceUUID)
+	actions, err := server.IrrigationService.ListIrrigationHistoryRange(ctx, authPayload.UserID, from, to, deviceUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))

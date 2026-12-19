@@ -1,6 +1,9 @@
 package dto
 
 import (
+	"database/sql"
+	"math"
+
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/google/uuid"
 )
@@ -13,6 +16,35 @@ type CreateIrrigationPreferenceRequest struct {
 	MaxIrrigationsPerDay int32   `json:"max_irrigation_per_day" binding:"required,min=1,max=48"`
 	StartHour            *string `json:"start_hour" binding:"omitempty"`
 	EndHour              *string `json:"end_hour" binding:"omitempty"`
+	// Optional: the table default (60 s) applies when it is left out.
+	IrrigationDurationSeconds *int32 `json:"irrigation_duration_seconds" binding:"omitempty,min=1,max=86400"`
+	// Flow of the zone's valve in litres per minute, used to estimate water use.
+	FlowRateLpm *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
+}
+
+// UpdateIrrigationPreferenceRequest changes only the fields that are sent.
+type UpdateIrrigationPreferenceRequest struct {
+	Enabled                   *bool    `json:"enabled"`
+	IrrigationMode            *string  `json:"irrigation_mode" binding:"omitempty,oneof=INTELIGENTE MANUAL"`
+	MoistureThreshold         *int32   `json:"moisture_threshold" binding:"omitempty,min=1,max=100"`
+	DryTimeMinutes            *int32   `json:"dry_time_minutes" binding:"omitempty,min=1,max=10080"`
+	IrrigationDurationSeconds *int32   `json:"irrigation_duration_seconds" binding:"omitempty,min=1,max=86400"`
+	MaxIrrigationsPerDay      *int32   `json:"max_irrigations_per_day" binding:"omitempty,min=1,max=48"`
+	StartHour                 *string  `json:"start_hour" binding:"omitempty"`
+	EndHour                   *string  `json:"end_hour" binding:"omitempty"`
+	FlowRateLpm               *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
+}
+
+// FlowRateMlPerMin converts the API's litres per minute to what is stored.
+func FlowRateMlPerMin(lpm *float64) sql.NullInt32 {
+	if lpm == nil {
+		return sql.NullInt32{}
+	}
+	ml := int32(math.Round(*lpm * 1000))
+	if ml < 1 {
+		ml = 1
+	}
+	return sql.NullInt32{Int32: ml, Valid: true}
 }
 
 type IrrigationPreferenceResponse struct {
@@ -26,6 +58,8 @@ type IrrigationPreferenceResponse struct {
 	MaxIrrigationsPerDay      int32     `json:"max_irrigations_per_day"`
 	StartHour                 *string   `json:"start_hour,omitempty"`
 	EndHour                   *string   `json:"end_hour,omitempty"`
+	// Litres per minute; absent when the user hasn't set it.
+	FlowRateLpm *float64 `json:"flow_rate_lpm,omitempty"`
 }
 
 func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreference) IrrigationPreferenceResponse {
@@ -41,6 +75,12 @@ func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreferenc
 		endHour = &s
 	}
 
+	var flowRate *float64
+	if irrigationPreference.FlowRateMlPerMin.Valid {
+		lpm := float64(irrigationPreference.FlowRateMlPerMin.Int32) / 1000
+		flowRate = &lpm
+	}
+
 	return IrrigationPreferenceResponse{
 		Uuid:                      irrigationPreference.Uuid,
 		DeviceID:                  irrigationPreference.DeviceID,
@@ -52,6 +92,7 @@ func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreferenc
 		MaxIrrigationsPerDay:      irrigationPreference.MaxIrrigationsPerDay,
 		StartHour:                 startHour,
 		EndHour:                   endHour,
+		FlowRateLpm:               flowRate,
 	}
 }
 

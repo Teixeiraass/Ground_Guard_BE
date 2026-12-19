@@ -253,6 +253,9 @@ func (s *deviceService) UnlinkDeviceFromControllerDevice(ctx context.Context, de
 		if err := q.DeleteIrrigationSchedulesForDevice(ctx, device.ID); err != nil {
 			return err
 		}
+		if err := q.DeleteIrrigationPreferenceByDeviceId(ctx, device.ID); err != nil {
+			return err
+		}
 		// The owner giving the sensor up is the only way to reset its
 		// broker password: the next registration (e.g. after a reflash
 		// wiped the sensor's NVS) may set a new one.

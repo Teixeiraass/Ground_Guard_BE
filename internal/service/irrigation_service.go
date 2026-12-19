@@ -29,16 +29,22 @@ const irrigationScheduleLeadTime = 5 * time.Minute
 // lost STOP left the valve open until the firmware's 6h safety limit.
 const defaultManualIrrigationSeconds int32 = 30 * 60
 
+// defaultPreferenceDurationSeconds matches the column default of
+// irrigation_preferences.irrigation_duration_seconds.
+const defaultPreferenceDurationSeconds int32 = 60
+
 type IrrigationService interface {
 	CreateIrrigationCommand(ctx context.Context, req dto.CreateIrrigationCommandRequest, userID int64) (*db.IrrigationCommand, error)
 	GetIrrigationCommand(ctx context.Context, commandUUID uuid.UUID, userID int64) (*db.IrrigationCommand, error)
 	ListIrrigationHistory(ctx context.Context, userID int64, date time.Time, deviceUUID *uuid.UUID) ([]db.IrrigationAction, error)
 	ListIrrigationHistoryForDevices(ctx context.Context, userID int64, date time.Time, deviceIDs []int64) ([]db.IrrigationAction, error)
+	ListIrrigationHistoryRange(ctx context.Context, userID int64, from, to time.Time, deviceUUID *uuid.UUID) ([]db.IrrigationAction, error)
 	GetIrrigationHistory(ctx context.Context, actionUUID uuid.UUID, userID int64) (*db.IrrigationAction, error)
 	GetWaterConsumption(ctx context.Context, userID int64, period string, deviceUUID *uuid.UUID) (dto.WaterConsumptionResponse, error)
 	GetWaterConsumptionForDevices(ctx context.Context, userID int64, period string, deviceIDs []int64) (dto.WaterConsumptionResponse, error)
 	CreateIrrigationPreference(ctx context.Context, req dto.CreateIrrigationPreferenceRequest, userID int64) (*db.IrrigationPreference, error)
 	GetIrrigationPreference(ctx context.Context, preferenceUUID uuid.UUID, userID int64) (*db.IrrigationPreference, error)
+	UpdateIrrigationPreference(ctx context.Context, preferenceUUID uuid.UUID, req dto.UpdateIrrigationPreferenceRequest, userID int64) (*db.IrrigationPreference, error)
 	GetIrrigationPreferenceByDevice(ctx context.Context, deviceUUID uuid.UUID, userID int64) (*db.IrrigationPreference, error)
 	CreateIrrigationSchedule(ctx context.Context, req dto.CreateIrrigationScheduleRequest, userID int64) (*db.IrrigationSchedule, error)
 	ListIrrigationSchedules(ctx context.Context, userID int64) ([]db.IrrigationSchedule, error)
@@ -233,8 +239,26 @@ func (s *irrigationService) ListIrrigationHistoryForDevices(ctx context.Context,
 	if date.IsZero() {
 		date = time.Now().In(time.Local)
 	}
-	dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, date.Location())
-	dayEnd := dayStart.Add(24 * time.Hour)
+	return s.listIrrigationHistoryBetween(ctx, userID, date, date, deviceIDs)
+}
+
+// ListIrrigationHistoryRange lists the irrigations started on any day from
+// `from` to `to`, both included, newest first.
+func (s *irrigationService) ListIrrigationHistoryRange(ctx context.Context, userID int64, from, to time.Time, deviceUUID *uuid.UUID) ([]db.IrrigationAction, error) {
+	deviceID, err := s.resolveDeviceID(ctx, userID, deviceUUID)
+	if err != nil {
+		return nil, err
+	}
+	var deviceIDs []int64
+	if deviceID != nil {
+		deviceIDs = []int64{*deviceID}
+	}
+	return s.listIrrigationHistoryBetween(ctx, userID, from, to, deviceIDs)
+}
+
+func (s *irrigationService) listIrrigationHistoryBetween(ctx context.Context, userID int64, from, to time.Time, deviceIDs []int64) ([]db.IrrigationAction, error) {
+	dayStart := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, from.Location())
+	dayEnd := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, to.Location()).AddDate(0, 0, 1)
 
 	actions, err := s.loadAllIrrigationActions(ctx, userID)
 	if err != nil {
@@ -323,37 +347,52 @@ func (s *irrigationService) GetWaterConsumptionForDevices(ctx context.Context, u
 
 	deviceIDSet := toDeviceIDSet(deviceIDs)
 
+	flowRates, err := s.flowRatesFor(ctx, actions)
+	if err != nil {
+		return dto.WaterConsumptionResponse{}, err
+	}
+
 	points := make([]dto.WaterConsumptionPoint, len(window.buckets))
 	for i, bucket := range window.buckets {
 		points[i] = dto.WaterConsumptionPoint{Label: bucket.label}
 	}
 
-	var currentTotal int64
-	var previousTotal int64
+	var currentTotal, previousTotal int64
+	var currentSeconds, previousSeconds int64
+	volumeComplete := true
 
 	for _, action := range actions {
 		if deviceIDSet != nil && !deviceIDSet[action.DeviceID] {
 			continue
 		}
-
-		if !action.WaterVolumeMl.Valid || !strings.EqualFold(action.Status, irrigationActionFinished) {
+		if !strings.EqualFold(action.Status, irrigationActionFinished) {
 			continue
 		}
 
-		volume := int64(action.WaterVolumeMl.Int32)
+		seconds := int64(0)
+		if action.DurationSeconds.Valid && action.DurationSeconds.Int32 > 0 {
+			seconds = int64(action.DurationSeconds.Int32)
+		}
+		volume, known := actionVolumeMl(action, seconds, flowRates)
 		startedAt := action.StartedAt.In(window.currentStart.Location())
 
 		if !startedAt.Before(window.currentStart) && startedAt.Before(window.currentEnd) {
 			currentTotal += volume
+			currentSeconds += seconds
+			if !known {
+				volumeComplete = false
+			}
 			bucketIndex := int(startedAt.Sub(window.currentStart) / window.bucketDuration)
 			if bucketIndex >= 0 && bucketIndex < len(points) {
 				points[bucketIndex].WaterVolumeMl += volume
+				points[bucketIndex].DurationSeconds += seconds
 			}
 			continue
 		}
 
 		if !startedAt.Before(window.previousStart) && startedAt.Before(window.previousEnd) {
 			previousTotal += volume
+			previousSeconds += seconds
 		}
 	}
 
@@ -373,7 +412,47 @@ func (s *irrigationService) GetWaterConsumptionForDevices(ctx context.Context, u
 		DifferenceMl:       difference,
 		ChangePercent:      changePercent,
 		Points:             points,
+
+		CurrentTotalSeconds:  currentSeconds,
+		PreviousTotalSeconds: previousSeconds,
+		VolumeComplete:       volumeComplete,
 	}, nil
+}
+
+// actionVolumeMl is the water an irrigation used: the measured volume when
+// there is one, otherwise the time it ran x its zone's flow rate. known is
+// false when neither is available.
+func actionVolumeMl(action db.IrrigationAction, seconds int64, flowRates map[int64]int32) (volume int64, known bool) {
+	if action.WaterVolumeMl.Valid {
+		return int64(action.WaterVolumeMl.Int32), true
+	}
+	if flow, ok := flowRates[action.DeviceID]; ok {
+		return seconds * int64(flow) / 60, true
+	}
+	return 0, seconds == 0
+}
+
+func (s *irrigationService) flowRatesFor(ctx context.Context, actions []db.IrrigationAction) (map[int64]int32, error) {
+	seen := map[int64]bool{}
+	ids := make([]int64, 0)
+	for _, action := range actions {
+		if !seen[action.DeviceID] {
+			seen[action.DeviceID] = true
+			ids = append(ids, action.DeviceID)
+		}
+	}
+	rates := make(map[int64]int32, len(ids))
+	if len(ids) == 0 {
+		return rates, nil
+	}
+	rows, err := s.store.ListFlowRatesForDevices(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		rates[row.DeviceID] = row.FlowRateMlPerMin
+	}
+	return rates, nil
 }
 
 func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req dto.CreateIrrigationPreferenceRequest, userID int64) (*db.IrrigationPreference, error) {
@@ -408,22 +487,102 @@ func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req 
 		endHour = sql.NullTime{Time: t, Valid: true}
 	}
 
+	duration := defaultPreferenceDurationSeconds
+	if req.IrrigationDurationSeconds != nil {
+		duration = *req.IrrigationDurationSeconds
+	}
+
 	arg := db.CreateIrrigationPreferencesParams{
-		DeviceID:             device.ID,
-		IrrigationMode:       req.IrrigationMode,
-		MoistureThreshold:    req.MoistureThreshold,
-		DryTimeMinutes:       req.DryTimeMinutes,
-		MaxIrrigationsPerDay: req.MaxIrrigationsPerDay,
-		StartHour:            startHour,
-		EndHour:              endHour,
+		DeviceID:                  device.ID,
+		IrrigationMode:            req.IrrigationMode,
+		MoistureThreshold:         req.MoistureThreshold,
+		DryTimeMinutes:            req.DryTimeMinutes,
+		MaxIrrigationsPerDay:      req.MaxIrrigationsPerDay,
+		StartHour:                 startHour,
+		EndHour:                   endHour,
+		IrrigationDurationSeconds: duration,
+		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
 	}
 
 	preference, err := s.store.CreateIrrigationPreferences(ctx, arg)
 	if err != nil {
+		// One preference per sensor: the app edits it with PUT.
+		if _, ok := util.UniqueViolation(err); ok {
+			return nil, ErrAlreadyExists
+		}
 		return nil, err
 	}
 
 	return &preference, nil
+}
+
+func (s *irrigationService) UpdateIrrigationPreference(ctx context.Context, preferenceUUID uuid.UUID, req dto.UpdateIrrigationPreferenceRequest, userID int64) (*db.IrrigationPreference, error) {
+	current, err := s.store.GetIrrigationPreference(ctx, preferenceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureDeviceOwner(ctx, userID, current.DeviceID); err != nil {
+		return nil, err
+	}
+
+	startHour, err := optionalHour(req.StartHour)
+	if err != nil {
+		return nil, err
+	}
+	endHour, err := optionalHour(req.EndHour)
+	if err != nil {
+		return nil, err
+	}
+
+	preference, err := s.store.UpdateIrrigationPreference(ctx, db.UpdateIrrigationPreferenceParams{
+		Uuid:                      preferenceUUID,
+		Enabled:                   nullBool(req.Enabled),
+		IrrigationMode:            nullString(req.IrrigationMode),
+		MoistureThreshold:         nullInt32(req.MoistureThreshold),
+		DryTimeMinutes:            nullInt32(req.DryTimeMinutes),
+		IrrigationDurationSeconds: nullInt32(req.IrrigationDurationSeconds),
+		MaxIrrigationsPerDay:      nullInt32(req.MaxIrrigationsPerDay),
+		StartHour:                 startHour,
+		EndHour:                   endHour,
+		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &preference, nil
+}
+
+// optionalHour parses an optional "HH:MM"; nil keeps the stored value.
+func optionalHour(value *string) (sql.NullTime, error) {
+	if value == nil {
+		return sql.NullTime{}, nil
+	}
+	t, err := time.Parse("15:04", *value)
+	if err != nil {
+		return sql.NullTime{}, ErrInvalidStartTime
+	}
+	return sql.NullTime{Time: t, Valid: true}, nil
+}
+
+func nullBool(v *bool) sql.NullBool {
+	if v == nil {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: *v, Valid: true}
+}
+
+func nullString(v *string) sql.NullString {
+	if v == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *v, Valid: true}
+}
+
+func nullInt32(v *int32) sql.NullInt32 {
+	if v == nil {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: *v, Valid: true}
 }
 
 func (s *irrigationService) GetIrrigationPreference(ctx context.Context, preferenceUUID uuid.UUID, userID int64) (*db.IrrigationPreference, error) {

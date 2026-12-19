@@ -246,6 +246,7 @@ func TestGetWaterConsumptionAPI(t *testing.T) {
 	store.EXPECT().
 		ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).
 		Return(storeExpectation, nil)
+	store.EXPECT().ListFlowRatesForDevices(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	mqttClient.EXPECT().TopicPrefix().Times(0)
 
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
@@ -313,6 +314,7 @@ func TestGetStatisticsAPI(t *testing.T) {
 	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil).Times(2)
 	store.EXPECT().ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).Return([]db.IrrigationAction{historyAction, consumptionAction}, nil).Times(2)
 	store.EXPECT().ListDevicesByUserID(gomock.Any(), gomock.Any()).Return([]db.Device{device}, nil)
+	store.EXPECT().ListFlowRatesForDevices(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	mqttClient.EXPECT().TopicPrefix().Times(0)
 
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())

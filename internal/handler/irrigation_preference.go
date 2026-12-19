@@ -8,6 +8,7 @@ import (
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/middleware"
+	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -36,6 +37,10 @@ func (server *Server) CreateIrrigationPreference(ctx *gin.Context) {
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrAlreadyExists) {
+			ctx.JSON(http.StatusConflict, errorResponse(err))
 			return
 		}
 		log.Printf("erro ao criar irrigation preference: %v", err)
@@ -122,4 +127,47 @@ func (server *Server) GetIrrigationPreferenceByDevice(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, dto.NewIrrigationPreferenceResponse(*irrigationPreference))
+}
+
+// UpdateIrrigationPreference godoc
+// @Summary      Atualizar preferência de irrigação
+// @Description  Altera só os campos enviados da preferência de irrigação de um sensor do usuário.
+// @Tags         Irrigation Preferences
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        uuid     path  string                                 true  "UUID da preferência"
+// @Param        request  body  dto.UpdateIrrigationPreferenceRequest  true  "Campos a alterar"
+// @Success      200  {object}  dto.IrrigationPreferenceResponse
+// @Failure      400  {object}  map[string]interface{} "Bad Request"
+// @Failure      404  {object}  map[string]interface{} "Not Found"
+// @Router       /irrigation_preference/{uuid} [put]
+func (server *Server) UpdateIrrigationPreference(ctx *gin.Context) {
+	preferenceUUID, err := uuid.Parse(ctx.Param("uuid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+	var req dto.UpdateIrrigationPreferenceRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, errorResponse(err))
+		return
+	}
+
+	authPayload := ctx.MustGet(middleware.AuthorizationPayloadKey).(*token.Payload)
+	preference, err := server.IrrigationService.UpdateIrrigationPreference(ctx, preferenceUUID, req, authPayload.UserID)
+	if err != nil {
+		// Another user's preference is reported as not found.
+		if errors.Is(err, sql.ErrNoRows) {
+			ctx.JSON(http.StatusNotFound, errorResponse(err))
+			return
+		}
+		if errors.Is(err, service.ErrInvalidStartTime) {
+			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
+		serverError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, dto.NewIrrigationPreferenceResponse(*preference))
 }

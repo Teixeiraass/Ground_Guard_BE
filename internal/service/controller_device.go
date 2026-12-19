@@ -434,6 +434,9 @@ func (s *controllerDeviceService) UnlinkControllerDeviceFromUser(ctx context.Con
 		if err := q.DeleteIrrigationSchedulesForController(ctx, id); err != nil {
 			return err
 		}
+		if err := q.DeleteIrrigationPreferencesForController(ctx, id); err != nil {
+			return err
+		}
 		sensors, err := q.DetachDevicesFromController(ctx, id)
 		if err != nil {
 			return err

@@ -10,6 +10,7 @@ import (
 	"database/sql"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const createIrrigationPreferences = `-- name: CreateIrrigationPreferences :one
@@ -20,20 +21,24 @@ INSERT INTO irrigation_preferences (
   dry_time_minutes,
   max_irrigations_per_day,
   start_hour,
-  end_hour
+  end_hour,
+  irrigation_duration_seconds,
+  flow_rate_ml_per_min
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7
-) RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at
+  $1, $2, $3, $4, $5, $6, $7, $8, $9
+) RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min
 `
 
 type CreateIrrigationPreferencesParams struct {
-	DeviceID             int64        `json:"device_id"`
-	IrrigationMode       string       `json:"irrigation_mode"`
-	MoistureThreshold    int32        `json:"moisture_threshold"`
-	DryTimeMinutes       int32        `json:"dry_time_minutes"`
-	MaxIrrigationsPerDay int32        `json:"max_irrigations_per_day"`
-	StartHour            sql.NullTime `json:"start_hour"`
-	EndHour              sql.NullTime `json:"end_hour"`
+	DeviceID                  int64         `json:"device_id"`
+	IrrigationMode            string        `json:"irrigation_mode"`
+	MoistureThreshold         int32         `json:"moisture_threshold"`
+	DryTimeMinutes            int32         `json:"dry_time_minutes"`
+	MaxIrrigationsPerDay      int32         `json:"max_irrigations_per_day"`
+	StartHour                 sql.NullTime  `json:"start_hour"`
+	EndHour                   sql.NullTime  `json:"end_hour"`
+	IrrigationDurationSeconds int32         `json:"irrigation_duration_seconds"`
+	FlowRateMlPerMin          sql.NullInt32 `json:"flow_rate_ml_per_min"`
 }
 
 func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrrigationPreferencesParams) (IrrigationPreference, error) {
@@ -45,6 +50,8 @@ func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrr
 		arg.MaxIrrigationsPerDay,
 		arg.StartHour,
 		arg.EndHour,
+		arg.IrrigationDurationSeconds,
+		arg.FlowRateMlPerMin,
 	)
 	var i IrrigationPreference
 	err := row.Scan(
@@ -61,6 +68,7 @@ func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrr
 		&i.EndHour,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FlowRateMlPerMin,
 	)
 	return i, err
 }
@@ -83,8 +91,20 @@ func (q *Queries) DeleteIrrigationPreferenceByDeviceId(ctx context.Context, devi
 	return err
 }
 
+const deleteIrrigationPreferencesForController = `-- name: DeleteIrrigationPreferencesForController :exec
+DELETE FROM irrigation_preferences
+WHERE device_id IN (SELECT id FROM devices WHERE controller_device_id = $1)
+`
+
+// What the previous owner set for the controller's sensors must not follow
+// them to the next owner.
+func (q *Queries) DeleteIrrigationPreferencesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, deleteIrrigationPreferencesForController, controllerDeviceID)
+	return err
+}
+
 const getIrrigationPreference = `-- name: GetIrrigationPreference :one
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at FROM irrigation_preferences
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min FROM irrigation_preferences
 WHERE uuid = $1 LIMIT 1
 `
 
@@ -105,12 +125,13 @@ func (q *Queries) GetIrrigationPreference(ctx context.Context, argUuid uuid.UUID
 		&i.EndHour,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FlowRateMlPerMin,
 	)
 	return i, err
 }
 
 const getIrrigationPreferenceByDevice = `-- name: GetIrrigationPreferenceByDevice :one
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at FROM irrigation_preferences 
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min FROM irrigation_preferences 
 WHERE device_id = $1 LIMIT 1
 `
 
@@ -131,12 +152,48 @@ func (q *Queries) GetIrrigationPreferenceByDevice(ctx context.Context, deviceID 
 		&i.EndHour,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FlowRateMlPerMin,
 	)
 	return i, err
 }
 
+const listFlowRatesForDevices = `-- name: ListFlowRatesForDevices :many
+SELECT device_id, flow_rate_ml_per_min::int AS flow_rate_ml_per_min
+FROM irrigation_preferences
+WHERE device_id = ANY($1::bigint[])
+  AND flow_rate_ml_per_min IS NOT NULL
+`
+
+type ListFlowRatesForDevicesRow struct {
+	DeviceID         int64 `json:"device_id"`
+	FlowRateMlPerMin int32 `json:"flow_rate_ml_per_min"`
+}
+
+func (q *Queries) ListFlowRatesForDevices(ctx context.Context, deviceIds []int64) ([]ListFlowRatesForDevicesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFlowRatesForDevices, pq.Array(deviceIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFlowRatesForDevicesRow{}
+	for rows.Next() {
+		var i ListFlowRatesForDevicesRow
+		if err := rows.Scan(&i.DeviceID, &i.FlowRateMlPerMin); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIrrigationPreferences = `-- name: ListIrrigationPreferences :many
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at FROM irrigation_preferences
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min FROM irrigation_preferences
 ORDER BY id
 LIMIT $1
 OFFSET $2
@@ -170,6 +227,7 @@ func (q *Queries) ListIrrigationPreferences(ctx context.Context, arg ListIrrigat
 			&i.EndHour,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.FlowRateMlPerMin,
 		); err != nil {
 			return nil, err
 		}
@@ -195,9 +253,10 @@ SET
   max_irrigations_per_day = COALESCE($6, max_irrigations_per_day),
   start_hour = COALESCE($7, start_hour),
   end_hour = COALESCE($8, end_hour),
+  flow_rate_ml_per_min = COALESCE($9, flow_rate_ml_per_min),
   updated_at = now()
-WHERE uuid = $9
-RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at
+WHERE uuid = $10
+RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min
 `
 
 type UpdateIrrigationPreferenceParams struct {
@@ -209,6 +268,7 @@ type UpdateIrrigationPreferenceParams struct {
 	MaxIrrigationsPerDay      sql.NullInt32  `json:"max_irrigations_per_day"`
 	StartHour                 sql.NullTime   `json:"start_hour"`
 	EndHour                   sql.NullTime   `json:"end_hour"`
+	FlowRateMlPerMin          sql.NullInt32  `json:"flow_rate_ml_per_min"`
 	Uuid                      uuid.UUID      `json:"uuid"`
 }
 
@@ -222,6 +282,7 @@ func (q *Queries) UpdateIrrigationPreference(ctx context.Context, arg UpdateIrri
 		arg.MaxIrrigationsPerDay,
 		arg.StartHour,
 		arg.EndHour,
+		arg.FlowRateMlPerMin,
 		arg.Uuid,
 	)
 	var i IrrigationPreference
@@ -239,6 +300,7 @@ func (q *Queries) UpdateIrrigationPreference(ctx context.Context, arg UpdateIrri
 		&i.EndHour,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FlowRateMlPerMin,
 	)
 	return i, err
 }
