@@ -52,6 +52,16 @@ func (q *Queries) CreateOAuthIdentity(ctx context.Context, arg CreateOAuthIdenti
 	return i, err
 }
 
+const deleteOAuthIdentitiesForUser = `-- name: DeleteOAuthIdentitiesForUser :exec
+DELETE FROM oauth_identities
+WHERE user_id = $1
+`
+
+func (q *Queries) DeleteOAuthIdentitiesForUser(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteOAuthIdentitiesForUser, userID)
+	return err
+}
+
 const getOAuthIdentityByProviderAndSubject = `-- name: GetOAuthIdentityByProviderAndSubject :one
 SELECT id, uuid, user_id, provider, provider_subject, email, email_verified, created_at, updated_at
 FROM oauth_identities

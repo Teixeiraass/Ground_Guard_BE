@@ -295,6 +295,10 @@ func (server *Server) DeleteAccount(ctx *gin.Context) {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "senha incorreta"})
 			return
 		}
+		if errors.Is(err, service.ErrStopIrrigationFirst) {
+			ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "irrigation_active"})
+			return
+		}
 		serverError(ctx, err)
 		return
 	}

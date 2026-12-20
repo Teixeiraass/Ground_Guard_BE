@@ -37,6 +37,16 @@ func (q *Queries) DeletePushTokenForUser(ctx context.Context, arg DeletePushToke
 	return err
 }
 
+const deletePushTokensForUser = `-- name: DeletePushTokensForUser :exec
+DELETE FROM push_tokens
+WHERE user_id = $1
+`
+
+func (q *Queries) DeletePushTokensForUser(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deletePushTokensForUser, userID)
+	return err
+}
+
 const listPushTokensByUser = `-- name: ListPushTokensByUser :many
 SELECT id, user_id, token, platform, created_at, updated_at
 FROM push_tokens

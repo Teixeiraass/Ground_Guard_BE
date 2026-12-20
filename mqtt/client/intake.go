@@ -1,6 +1,7 @@
 package client
 
 import (
+	"hash/fnv"
 	"log"
 	"strings"
 	"sync"
@@ -30,6 +31,12 @@ const (
 
 	limiterIdleTTL  = 10 * time.Minute
 	dropLogInterval = 30 * time.Second
+
+	// criticalWait is how long a full queue may hold up a state or event
+	// message before it is dropped. Those carry command acks and "valve
+	// closed" reports: losing one leaves an irrigation shown as running.
+	// Telemetry is replaced by the next reading, so it is dropped at once.
+	criticalWait = 2 * time.Second
 )
 
 type job struct {
@@ -44,8 +51,11 @@ type topicLimiter struct {
 }
 
 // intake dispatches broker messages to handlers through a bounded pool.
+// Each device's messages always go to the same worker, in arrival order:
+// with one shared queue a "STOP ack" and the "not irrigating" state that
+// precedes it could be handled out of order by two workers.
 type intake struct {
-	queue chan job
+	shards []chan job
 
 	mu       sync.Mutex
 	limiters map[string]*topicLimiter
@@ -57,22 +67,48 @@ type intake struct {
 }
 
 func newIntake(workers, queueSize int) *intake {
+	if workers < 1 {
+		workers = 1
+	}
+	perShard := queueSize / workers
+	if perShard < 1 {
+		perShard = 1
+	}
 	in := &intake{
-		queue:    make(chan job, queueSize),
+		shards:   make([]chan job, workers),
 		limiters: map[string]*topicLimiter{},
 		now:      time.Now,
 	}
-	for i := 0; i < workers; i++ {
-		go in.work()
+	for i := range in.shards {
+		in.shards[i] = make(chan job, perShard)
+		go in.work(in.shards[i])
 	}
 	go in.sweep()
 	return in
 }
 
-func (in *intake) work() {
-	for j := range in.queue {
+func (in *intake) work(queue chan job) {
+	for j := range queue {
 		in.run(j)
 	}
+}
+
+// shardFor keys on the device ("<prefix>/devices/<UID>/<channel>"), so all
+// channels of one device share a worker; other topics key on themselves.
+func (in *intake) shardFor(topic string) chan job {
+	key := topic
+	if _, rest, ok := strings.Cut(topic, "/devices/"); ok {
+		if uid, _, ok := strings.Cut(rest, "/"); ok {
+			key = uid
+		}
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return in.shards[h.Sum32()%uint32(len(in.shards))]
+}
+
+func isCritical(topic string) bool {
+	return strings.HasSuffix(topic, "/state") || strings.HasSuffix(topic, "/events")
 }
 
 // run isolates a handler panic: malformed device input must cost one
@@ -97,13 +133,24 @@ func (in *intake) dispatch(handler MessageHandler, topic string, payload []byte)
 		}
 	}
 
+	queue := in.shardFor(topic)
+	j := job{handler: handler, topic: topic, payload: payload}
 	select {
-	case in.queue <- job{handler: handler, topic: topic, payload: payload}:
+	case queue <- j:
 		return true
 	default:
-		in.drop()
-		return false
 	}
+	if isCritical(topic) {
+		timer := time.NewTimer(criticalWait)
+		defer timer.Stop()
+		select {
+		case queue <- j:
+			return true
+		case <-timer.C:
+		}
+	}
+	in.drop()
+	return false
 }
 
 func (in *intake) allow(topic string) bool {

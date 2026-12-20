@@ -60,8 +60,23 @@ WHERE uuid = $1
 RETURNING *;
 
 -- name: SoftDeleteUser :one
+-- The row stays (history, support tickets and audit point to it), but
+-- nothing personal is kept: the email and username are freed so the person
+-- can sign up again, and the password can no longer match anything.
 UPDATE users
-SET status = 'DELETED', deleted_at = now()
+SET status = 'DELETED',
+    deleted_at = now(),
+    email = 'deleted-' || uuid::text || '@deleted.invalid',
+    username = 'deleted-' || uuid::text,
+    full_name = 'Conta excluída',
+    hashed_password = '!',
+    profile_image = NULL,
+    email_verification_token = NULL,
+    email_verification_expires_at = NULL,
+    last_device_model = NULL,
+    last_platform = NULL,
+    last_os_version = NULL,
+    last_app_version = NULL
 WHERE uuid = $1
 RETURNING *;
 

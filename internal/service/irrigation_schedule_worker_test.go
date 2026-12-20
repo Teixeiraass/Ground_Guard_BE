@@ -422,3 +422,126 @@ func TestProcessScheduledIrrigationCompletionIgnoresPendingStop(t *testing.T) {
 	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
 	require.NoError(t, irrigationService.ProcessScheduledIrrigationCompletion(context.Background()))
 }
+
+// scheduleAt returns a schedule on device 10 that ran `ago` before now, or
+// skips the test when that would fall on another day (around midnight).
+func scheduleAt(t *testing.T, ago time.Duration) (db.IrrigationSchedule, time.Time) {
+	t.Helper()
+	now := time.Now().In(time.Local)
+	runAt := now.Add(-ago)
+	if runAt.Day() != now.Day() {
+		t.Skip("run time would fall on the previous day")
+	}
+	return db.IrrigationSchedule{
+		ID:              1,
+		DeviceID:        10,
+		UserID:          42,
+		Enabled:         true,
+		StartTime:       time.Date(0, 1, 1, runAt.Hour(), runAt.Minute(), 0, 0, time.UTC),
+		DurationSeconds: 60,
+		DaysOfWeek:      weekdayList(now.Weekday()),
+		IrrigationMode:  "DURATION",
+	}, now
+}
+
+// A tick that misses the exact minute (restart, slow tick) still fires the
+// run while inside the grace window.
+func TestProcessDueIrrigationSchedulesFiresLateInsideGraceWindow(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	schedule, _ := scheduleAt(t, 5*time.Minute)
+	device := db.Device{ID: 10, Uuid: uuid.New(), DeviceUid: "AABBCCDDEEFF", Status: "ativo", IsOnline: true}
+
+	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
+	store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
+	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
+	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
+	store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Return(db.IrrigationCommand{Uuid: uuid.New(), Action: "START"}, nil)
+	mqttClient.EXPECT().TopicPrefix().Return("ground-guard")
+	mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Return(nil)
+	store.EXPECT().UpdateIrrigationScheduleLastTriggered(gomock.Any(), gomock.Any()).Return(nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessDueIrrigationSchedules(context.Background()))
+}
+
+// An offline sensor is retried on the next tick: the run is not marked done
+// and no error is reported.
+func TestProcessDueIrrigationSchedulesRetriesOfflineDevice(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	schedule, _ := scheduleAt(t, 2*time.Minute)
+	device := db.Device{ID: 10, Uuid: uuid.New(), DeviceUid: "AABBCCDDEEFF", Status: "ativo", IsOnline: false}
+
+	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
+	store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
+	// No UpdateIrrigationScheduleLastTriggered: the mock fails if it's called.
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessDueIrrigationSchedules(context.Background()))
+}
+
+// Past the grace window the user is told the irrigation didn't happen, once.
+func TestProcessDueIrrigationSchedulesReportsMissedRun(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	schedule, _ := scheduleAt(t, 20*time.Minute)
+	device := db.Device{ID: 10, Uuid: uuid.New(), Name: "Horta", Status: "ativo", IsOnline: false}
+
+	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
+	store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
+	store.EXPECT().ListNotificationPreferencesByUser(gomock.Any(), schedule.UserID).Return(nil, nil)
+	store.EXPECT().CreateNotification(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, arg db.CreateNotificationParams) (db.Notification, error) {
+			require.Equal(t, service.NotificationTypeIrrigationFailure, arg.Type)
+			require.Contains(t, arg.Body, "offline")
+			return db.Notification{}, nil
+		})
+	store.EXPECT().ListPushTokensByUser(gomock.Any(), schedule.UserID).Return(nil, nil).AnyTimes()
+	store.EXPECT().UpdateIrrigationScheduleLastTriggered(gomock.Any(), gomock.Any()).Return(nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessDueIrrigationSchedules(context.Background()))
+}
+
+// HUMIDITY mode with wet soil: no irrigation, run marked done.
+func TestProcessDueIrrigationSchedulesSkipsWetSoilInHumidityMode(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	schedule, _ := scheduleAt(t, time.Minute)
+	schedule.IrrigationMode = "HUMIDITY"
+	schedule.MoistureThreshold = sql.NullInt32{Int32: 40, Valid: true}
+	device := db.Device{ID: 10, Uuid: uuid.New(), Status: "ativo", IsOnline: true,
+		SoilMoisture: sql.NullInt32{Int32: 55, Valid: true}}
+
+	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
+	store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
+	store.EXPECT().UpdateIrrigationScheduleLastTriggered(gomock.Any(), gomock.Any()).Return(nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessDueIrrigationSchedules(context.Background()))
+}
+
+// A schedule created or edited after today's time doesn't fire late for it.
+func TestProcessDueIrrigationSchedulesSkipsRunBeforeLastEdit(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	store := mockdb.NewMockStore(ctrl)
+	mqttClient := mockmqtt.NewMockClient(ctrl)
+
+	schedule, now := scheduleAt(t, 5*time.Minute)
+	schedule.UpdatedAt = now.Add(-time.Minute)
+
+	store.EXPECT().ListEnabledIrrigationSchedules(gomock.Any()).Return([]db.IrrigationSchedule{schedule}, nil)
+
+	irrigationService := service.NewIrrigationService(store, mqttClient, newTestNotificationService(store))
+	require.NoError(t, irrigationService.ProcessDueIrrigationSchedules(context.Background()))
+}

@@ -358,11 +358,26 @@ func (q *Queries) SetEmailVerificationToken(ctx context.Context, arg SetEmailVer
 
 const softDeleteUser = `-- name: SoftDeleteUser :one
 UPDATE users
-SET status = 'DELETED', deleted_at = now()
+SET status = 'DELETED',
+    deleted_at = now(),
+    email = 'deleted-' || uuid::text || '@deleted.invalid',
+    username = 'deleted-' || uuid::text,
+    full_name = 'Conta excluída',
+    hashed_password = '!',
+    profile_image = NULL,
+    email_verification_token = NULL,
+    email_verification_expires_at = NULL,
+    last_device_model = NULL,
+    last_platform = NULL,
+    last_os_version = NULL,
+    last_app_version = NULL
 WHERE uuid = $1
 RETURNING id, uuid, username, hashed_password, full_name, email, password_changed_at, created_at, profile_image, status, ban_reason, banned_at, is_admin, email_verified, email_verification_token, email_verification_expires_at, last_device_model, last_platform, last_os_version, last_app_version, last_seen_at, deleted_at
 `
 
+// The row stays (history, support tickets and audit point to it), but
+// nothing personal is kept: the email and username are freed so the person
+// can sign up again, and the password can no longer match anything.
 func (q *Queries) SoftDeleteUser(ctx context.Context, argUuid uuid.UUID) (User, error) {
 	row := q.db.QueryRowContext(ctx, softDeleteUser, argUuid)
 	var i User

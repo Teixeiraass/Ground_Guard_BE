@@ -411,47 +411,55 @@ func (s *controllerDeviceService) UnlinkControllerDeviceFromUser(ctx context.Con
 	var controllerDevice db.ControllerDevice
 	err := s.store.ExecTx(ctx, func(q db.Querier) error {
 		var err error
-		controllerDevice, err = q.UnlinkControllerDeviceFromUser(ctx, db.UnlinkControllerDeviceFromUserParams{
-			Uuid:   deviceUUID,
-			UserID: sql.NullInt64{Int64: userID, Valid: true},
-		})
-		if err != nil {
-			return err
-		}
-
-		id := sql.NullInt64{Int64: controllerDevice.ID, Valid: true}
-		// Same reason as for a single sensor: once the accounts are
-		// revoked an open valve can no longer be closed from here.
-		irrigating, err := q.ExistsActiveIrrigationForController(ctx, id)
-		if err != nil {
-			return err
-		}
-		if irrigating {
-			return ErrStopIrrigationFirst
-		}
-		// Schedules first: the query finds them through the sensors that
-		// are still attached at this point.
-		if err := q.DeleteIrrigationSchedulesForController(ctx, id); err != nil {
-			return err
-		}
-		if err := q.DeleteIrrigationPreferencesForController(ctx, id); err != nil {
-			return err
-		}
-		sensors, err := q.DetachDevicesFromController(ctx, id)
-		if err != nil {
-			return err
-		}
-		for _, sensor := range sensors {
-			if err := revokeMqttCredentials(ctx, q, s.creds, sensor.DeviceUid); err != nil {
-				return err
-			}
-		}
-		return revokeMqttCredentials(ctx, q, s.creds, controllerDevice.ControllerDeviceUid)
+		controllerDevice, err = releaseController(ctx, q, s.creds, deviceUUID, userID)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &controllerDevice, nil
+}
+
+// releaseController takes the controller off the user's account inside the
+// caller's transaction, with everything attached to it. Shared by unlinking
+// one controller and by deleting the account.
+func releaseController(ctx context.Context, q db.Querier, creds dynsec.CredentialManager, deviceUUID uuid.UUID, userID int64) (db.ControllerDevice, error) {
+	controllerDevice, err := q.UnlinkControllerDeviceFromUser(ctx, db.UnlinkControllerDeviceFromUserParams{
+		Uuid:   deviceUUID,
+		UserID: sql.NullInt64{Int64: userID, Valid: true},
+	})
+	if err != nil {
+		return controllerDevice, err
+	}
+
+	id := sql.NullInt64{Int64: controllerDevice.ID, Valid: true}
+	// Same reason as for a single sensor: once the accounts are
+	// revoked an open valve can no longer be closed from here.
+	irrigating, err := q.ExistsActiveIrrigationForController(ctx, id)
+	if err != nil {
+		return controllerDevice, err
+	}
+	if irrigating {
+		return controllerDevice, ErrStopIrrigationFirst
+	}
+	// Schedules first: the query finds them through the sensors that
+	// are still attached at this point.
+	if err := q.DeleteIrrigationSchedulesForController(ctx, id); err != nil {
+		return controllerDevice, err
+	}
+	if err := q.DeleteIrrigationPreferencesForController(ctx, id); err != nil {
+		return controllerDevice, err
+	}
+	sensors, err := q.DetachDevicesFromController(ctx, id)
+	if err != nil {
+		return controllerDevice, err
+	}
+	for _, sensor := range sensors {
+		if err := revokeMqttCredentials(ctx, q, creds, sensor.DeviceUid); err != nil {
+			return controllerDevice, err
+		}
+	}
+	return controllerDevice, revokeMqttCredentials(ctx, q, creds, controllerDevice.ControllerDeviceUid)
 }
 
 func (s *controllerDeviceService) UpdateNameControllerDevice(ctx context.Context, deviceUUID uuid.UUID, name string, userID int64) (*db.ControllerDevice, error) {

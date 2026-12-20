@@ -13,6 +13,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/mailer"
 	"github.com/Teixeiraass/ground_guard_be/internal/session"
+	"github.com/Teixeiraass/ground_guard_be/mqtt/dynsec"
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/google/uuid"
@@ -61,14 +62,23 @@ type userService struct {
 	sessions *session.Manager
 	config   util.Config
 	mailer   *mailer.Mailer
+	creds    dynsec.CredentialManager
 }
 
-func NewUserService(store db.Store, tokenMaker token.Maker, config util.Config) UserService {
+// NewUserService builds the service. creds revokes the broker accounts of
+// the devices released when an account is deleted; without it (tests) that
+// step is a no-op.
+func NewUserService(store db.Store, tokenMaker token.Maker, config util.Config, creds ...dynsec.CredentialManager) UserService {
+	var manager dynsec.CredentialManager = dynsec.Noop{}
+	if len(creds) > 0 && creds[0] != nil {
+		manager = creds[0]
+	}
 	return &userService{
 		store:    store,
 		sessions: session.NewManager(store, tokenMaker, config),
 		config:   config,
 		mailer:   mailer.NewMailer(config),
+		creds:    manager,
 	}
 }
 
@@ -384,9 +394,27 @@ func (s *userService) DeleteAccount(ctx context.Context, userUUID uuid.UUID, pas
 		return ErrCurrentPasswordIncorrect
 	}
 
-	// A deleted account with live sessions would still be usable until
-	// they expire, so both happen together.
+	// All in one transaction: a deleted account with live sessions would
+	// still be usable, and devices left on it could never be added to
+	// another account. If any controller is irrigating nothing is deleted
+	// (ErrStopIrrigationFirst), since afterwards the valve could no longer
+	// be closed from the app.
 	return s.store.ExecTx(ctx, func(q db.Querier) error {
+		controllers, err := q.ListControllerDeviceUuidsByUser(ctx, sql.NullInt64{Int64: user.ID, Valid: true})
+		if err != nil {
+			return err
+		}
+		for _, controllerUUID := range controllers {
+			if _, err := releaseController(ctx, q, s.creds, controllerUUID, user.ID); err != nil {
+				return err
+			}
+		}
+		if err := q.DeletePushTokensForUser(ctx, user.ID); err != nil {
+			return err
+		}
+		if err := q.DeleteOAuthIdentitiesForUser(ctx, user.ID); err != nil {
+			return err
+		}
 		if _, err := q.SoftDeleteUser(ctx, userUUID); err != nil {
 			return err
 		}

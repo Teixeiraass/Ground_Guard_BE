@@ -611,6 +611,20 @@ func (mr *MockStoreMockRecorder) DeleteMqttDeviceCredential(arg0, arg1 interface
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMqttDeviceCredential", reflect.TypeOf((*MockStore)(nil).DeleteMqttDeviceCredential), arg0, arg1)
 }
 
+// DeleteOAuthIdentitiesForUser mocks base method.
+func (m *MockStore) DeleteOAuthIdentitiesForUser(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOAuthIdentitiesForUser", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteOAuthIdentitiesForUser indicates an expected call of DeleteOAuthIdentitiesForUser.
+func (mr *MockStoreMockRecorder) DeleteOAuthIdentitiesForUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOAuthIdentitiesForUser", reflect.TypeOf((*MockStore)(nil).DeleteOAuthIdentitiesForUser), arg0, arg1)
+}
+
 // DeletePushToken mocks base method.
 func (m *MockStore) DeletePushToken(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()
@@ -637,6 +651,20 @@ func (m *MockStore) DeletePushTokenForUser(arg0 context.Context, arg1 db.DeleteP
 func (mr *MockStoreMockRecorder) DeletePushTokenForUser(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePushTokenForUser", reflect.TypeOf((*MockStore)(nil).DeletePushTokenForUser), arg0, arg1)
+}
+
+// DeletePushTokensForUser mocks base method.
+func (m *MockStore) DeletePushTokensForUser(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeletePushTokensForUser", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeletePushTokensForUser indicates an expected call of DeletePushTokensForUser.
+func (mr *MockStoreMockRecorder) DeletePushTokensForUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePushTokensForUser", reflect.TypeOf((*MockStore)(nil).DeletePushTokensForUser), arg0, arg1)
 }
 
 // DetachDevicesFromController mocks base method.
@@ -1444,6 +1472,21 @@ func (m *MockStore) ListAutoUpdateCandidates(arg0 context.Context) ([]db.Control
 func (mr *MockStoreMockRecorder) ListAutoUpdateCandidates(arg0 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAutoUpdateCandidates", reflect.TypeOf((*MockStore)(nil).ListAutoUpdateCandidates), arg0)
+}
+
+// ListControllerDeviceUuidsByUser mocks base method.
+func (m *MockStore) ListControllerDeviceUuidsByUser(arg0 context.Context, arg1 sql.NullInt64) ([]uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListControllerDeviceUuidsByUser", arg0, arg1)
+	ret0, _ := ret[0].([]uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListControllerDeviceUuidsByUser indicates an expected call of ListControllerDeviceUuidsByUser.
+func (mr *MockStoreMockRecorder) ListControllerDeviceUuidsByUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListControllerDeviceUuidsByUser", reflect.TypeOf((*MockStore)(nil).ListControllerDeviceUuidsByUser), arg0, arg1)
 }
 
 // ListControllerDevices mocks base method.

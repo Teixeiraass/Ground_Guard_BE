@@ -25,3 +25,7 @@ WHERE token = $1;
 -- else's token is not enough to silence their notifications.
 DELETE FROM push_tokens
 WHERE token = $1 AND user_id = $2;
+
+-- name: DeletePushTokensForUser :exec
+DELETE FROM push_tokens
+WHERE user_id = $1;

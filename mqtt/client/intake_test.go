@@ -89,12 +89,12 @@ func TestIntakeDropsWhenTheQueueIsFullInsteadOfGrowing(t *testing.T) {
 	}
 
 	// One message occupies the worker, two fill the queue.
-	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000001/state", nil))
+	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000001/telemetry", nil))
 	started.Wait()
-	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000002/state", nil))
-	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000003/state", nil))
+	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000002/telemetry", nil))
+	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000003/telemetry", nil))
 
-	require.False(t, in.dispatch(blocking, "ground-guard/devices/000000000004/state", nil))
+	require.False(t, in.dispatch(blocking, "ground-guard/devices/000000000004/telemetry", nil))
 	require.EqualValues(t, 1, in.dropped.Load())
 	close(release)
 }
@@ -134,4 +134,54 @@ func TestIntakeForgetsIdleTopics(t *testing.T) {
 	now = now.Add(limiterIdleTTL + time.Minute)
 	in.evictIdle()
 	require.Empty(t, in.limiters)
+}
+
+// Messages from one device are handled one at a time, in the order they
+// arrived, whatever channel they came on.
+func TestIntakeKeepsOneDeviceInOrder(t *testing.T) {
+	in := newIntake(8, 4096)
+	var mu sync.Mutex
+	var got []string
+
+	topics := []string{"state", "events", "telemetry", "state", "events"}
+	for i, channel := range topics {
+		payload := []byte{byte('0' + i)}
+		require.True(t, in.dispatch(func(_ string, p []byte) {
+			time.Sleep(time.Millisecond)
+			mu.Lock()
+			got = append(got, string(p))
+			mu.Unlock()
+		}, "ground-guard/devices/AABBCCDDEEFF/"+channel, payload))
+	}
+
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == len(topics)
+	})
+	require.Equal(t, []string{"0", "1", "2", "3", "4"}, got)
+}
+
+// A state or event message waits for room in a full queue instead of being
+// dropped at once.
+func TestIntakeWaitsForRoomForCriticalMessages(t *testing.T) {
+	in := newIntake(1, 1)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	var once sync.Once
+	blocking := func(string, []byte) {
+		once.Do(func() { close(started) })
+		<-release
+	}
+
+	require.True(t, in.dispatch(blocking, "ground-guard/devices/000000000001/telemetry", nil))
+	<-started
+	require.True(t, in.dispatch(func(string, []byte) {}, "ground-guard/devices/000000000001/telemetry", nil))
+
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		close(release)
+	}()
+	require.True(t, in.dispatch(func(string, []byte) {}, "ground-guard/devices/000000000001/events", nil))
+	require.Zero(t, in.dropped.Load())
 }

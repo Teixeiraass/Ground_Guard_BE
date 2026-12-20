@@ -94,3 +94,9 @@ RETURNING *;
 UPDATE controller_devices
 SET claim_hash = NULL
 WHERE id = $1;
+
+-- name: ListControllerDeviceUuidsByUser :many
+SELECT uuid
+FROM controller_devices
+WHERE user_id = $1
+ORDER BY id;

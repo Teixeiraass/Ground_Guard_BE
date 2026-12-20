@@ -137,24 +137,30 @@ func (s *deviceGroupService) CreateGroupSchedule(ctx context.Context, userID int
 		return nil, ErrGroupHasNoDevices
 	}
 
-	schedules := make([]db.IrrigationSchedule, 0, len(devices))
-	for _, device := range devices {
-		scheduleReq := req.ToScheduleRequest(device.Uuid.String())
-
-		schedule, err := s.irrigationService.CreateIrrigationSchedule(ctx, scheduleReq, userID)
-		if err != nil {
-			return nil, err
+	// All or nothing: a failure on the third sensor used to leave the first
+	// two with a schedule the user never saw confirmed.
+	var schedules []db.IrrigationSchedule
+	err = s.store.ExecTx(ctx, func(q db.Querier) error {
+		schedules = make([]db.IrrigationSchedule, 0, len(devices))
+		for _, device := range devices {
+			schedule, err := createIrrigationSchedule(ctx, q, req.ToScheduleRequest(device.Uuid.String()), userID)
+			if err != nil {
+				return err
+			}
+			groupID := sql.NullInt64{Int64: group.ID, Valid: true}
+			if err := q.SetIrrigationScheduleGroup(ctx, db.SetIrrigationScheduleGroupParams{
+				ID:      schedule.ID,
+				GroupID: groupID,
+			}); err != nil {
+				return err
+			}
+			schedule.GroupID = groupID
+			schedules = append(schedules, *schedule)
 		}
-
-		if err := s.store.SetIrrigationScheduleGroup(ctx, db.SetIrrigationScheduleGroupParams{
-			ID:      schedule.ID,
-			GroupID: sql.NullInt64{Int64: group.ID, Valid: true},
-		}); err != nil {
-			return nil, err
-		}
-		schedule.GroupID = sql.NullInt64{Int64: group.ID, Valid: true}
-
-		schedules = append(schedules, *schedule)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return schedules, nil
 }

@@ -57,11 +57,13 @@ type Querier interface {
 	DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
 	DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error
 	DeleteMqttDeviceCredential(ctx context.Context, deviceUid string) error
+	DeleteOAuthIdentitiesForUser(ctx context.Context, userID int64) error
 	// Internal cleanup only (the push provider reported the token as dead).
 	DeletePushToken(ctx context.Context, token string) error
 	// What a client may ask for: only its own registration. Knowing someone
 	// else's token is not enough to silence their notifications.
 	DeletePushTokenForUser(ctx context.Context, arg DeletePushTokenForUserParams) error
+	DeletePushTokensForUser(ctx context.Context, userID int64) error
 	// Used when a controller leaves an account: its sensors go with it, without
 	// the previous owner's group or map position.
 	DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error)
@@ -127,6 +129,7 @@ type Querier interface {
 	// a HUMIDITY schedule that still exists, the moisture target.
 	ListActiveIrrigationActions(ctx context.Context) ([]ListActiveIrrigationActionsRow, error)
 	ListAutoUpdateCandidates(ctx context.Context) ([]ControllerDevice, error)
+	ListControllerDeviceUuidsByUser(ctx context.Context, userID sql.NullInt64) ([]uuid.UUID, error)
 	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
 	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)
 	ListDeviceSensorHistory(ctx context.Context, arg ListDeviceSensorHistoryParams) ([]DeviceSensorHistory, error)
@@ -174,6 +177,9 @@ type Querier interface {
 	SetControllerDeviceClaimHashIfAbsent(ctx context.Context, arg SetControllerDeviceClaimHashIfAbsentParams) (ControllerDevice, error)
 	SetEmailVerificationToken(ctx context.Context, arg SetEmailVerificationTokenParams) (User, error)
 	SetIrrigationScheduleGroup(ctx context.Context, arg SetIrrigationScheduleGroupParams) error
+	// The row stays (history, support tickets and audit point to it), but
+	// nothing personal is kept: the email and username are freed so the person
+	// can sign up again, and the password can no longer match anything.
 	SoftDeleteUser(ctx context.Context, argUuid uuid.UUID) (User, error)
 	StartControllerOta(ctx context.Context, arg StartControllerOtaParams) (ControllerDevice, error)
 	UnbanUser(ctx context.Context, argUuid uuid.UUID) (User, error)

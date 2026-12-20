@@ -101,7 +101,7 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 		WSHandler:               wsHandler,
 		DeviceService:           service.NewDeviceService(store, mqttCredentials),
 		ControllerDeviceService: service.NewControllerDeviceServiceWithCredentials(store, mqttClient, mqttCredentials),
-		UserService:             service.NewUserService(store, tokenMaker, config),
+		UserService:             service.NewUserService(store, tokenMaker, config, mqttCredentials),
 		IrrigationService:       irrigationService,
 		ContentService:          service.NewContentService(store),
 		NotificationService:     notificationService,

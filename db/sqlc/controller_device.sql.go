@@ -269,6 +269,36 @@ func (q *Queries) GetControllerDeviceForUpdate(ctx context.Context, argUuid uuid
 	return i, err
 }
 
+const listControllerDeviceUuidsByUser = `-- name: ListControllerDeviceUuidsByUser :many
+SELECT uuid
+FROM controller_devices
+WHERE user_id = $1
+ORDER BY id
+`
+
+func (q *Queries) ListControllerDeviceUuidsByUser(ctx context.Context, userID sql.NullInt64) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, listControllerDeviceUuidsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var uuid uuid.UUID
+		if err := rows.Scan(&uuid); err != nil {
+			return nil, err
+		}
+		items = append(items, uuid)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listControllerDevices = `-- name: ListControllerDevices :many
 SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
 WHERE user_id = $1

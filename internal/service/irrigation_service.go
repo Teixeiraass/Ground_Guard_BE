@@ -673,15 +673,21 @@ func (s *irrigationService) resolveDeviceID(ctx context.Context, userID int64, d
 }
 
 func (s *irrigationService) CreateIrrigationSchedule(ctx context.Context, req dto.CreateIrrigationScheduleRequest, userID int64) (*db.IrrigationSchedule, error) {
+	return createIrrigationSchedule(ctx, s.store, req, userID)
+}
+
+// createIrrigationSchedule runs on q so a group can create all of its
+// schedules in one transaction.
+func createIrrigationSchedule(ctx context.Context, q db.Querier, req dto.CreateIrrigationScheduleRequest, userID int64) (*db.IrrigationSchedule, error) {
 	deviceUUID, err := uuid.Parse(req.DeviceUUID)
 	if err != nil {
 		return nil, err
 	}
-	device, err := s.store.GetDevice(ctx, deviceUUID)
+	device, err := q.GetDevice(ctx, deviceUUID)
 	if err != nil {
 		return nil, err
 	}
-	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
+	deviceUserID, err := q.GetDeviceUserID(ctx, deviceUUID)
 	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
 		return nil, ErrDeviceNotOwned
 	}
@@ -702,7 +708,7 @@ func (s *irrigationService) CreateIrrigationSchedule(ctx context.Context, req dt
 		enabled = *req.Enabled
 	}
 
-	schedule, err := s.store.CreateIrrigationSchedule(ctx, db.CreateIrrigationScheduleParams{
+	schedule, err := q.CreateIrrigationSchedule(ctx, db.CreateIrrigationScheduleParams{
 		DeviceID:          device.ID,
 		UserID:            userID,
 		Name:              dto.ScheduleName(req.Name),
@@ -766,9 +772,18 @@ func (s *irrigationService) DeleteIrrigationSchedule(ctx context.Context, schedu
 	return err
 }
 
-// ProcessDueIrrigationSchedules fires a START command for every enabled
-// schedule whose weekday + HH:MM matches now and that hasn't already
-// triggered today, then stamps last_triggered_at so it only fires once/day.
+// scheduleGraceWindow is how long after its time a scheduled irrigation may
+// still start. Firing only in the exact minute lost the day's irrigation to
+// a restart, a deploy or a slow tick during that minute, and a sensor that
+// was briefly offline never got a second try.
+const scheduleGraceWindow = 15 * time.Minute
+
+// ProcessDueIrrigationSchedules starts today's run of every enabled schedule
+// whose time has come, retrying on each tick inside the grace window until
+// the command goes out. A run is marked done only once it has really been
+// handled: started, already running, or skipped because the soil is wet
+// enough (HUMIDITY mode). A run that could not start by the end of the
+// window is reported to the user once.
 func (s *irrigationService) ProcessDueIrrigationSchedules(ctx context.Context) error {
 	schedules, err := s.store.ListEnabledIrrigationSchedules(ctx)
 	if err != nil {
@@ -776,17 +791,19 @@ func (s *irrigationService) ProcessDueIrrigationSchedules(ctx context.Context) e
 	}
 
 	now := time.Now().In(time.Local)
-	nowHHMM := now.Format("15:04")
 	var firstErr error
 
 	for _, sched := range schedules {
-		if sched.StartTime.Format("15:04") != nowHHMM {
+		runAt, ok := todaysRun(sched, now)
+		if !ok || now.Before(runAt) {
 			continue
 		}
-		if !scheduleRunsOnWeekday(sched.DaysOfWeek, now.Weekday()) {
+		// Already handled, or created/edited after its time today: that
+		// run is not owed any more.
+		if sched.LastTriggeredAt.Valid && !sched.LastTriggeredAt.Time.Before(runAt) {
 			continue
 		}
-		if sched.LastTriggeredAt.Valid && isSameLocalDay(sched.LastTriggeredAt.Time, now) {
+		if sched.UpdatedAt.After(runAt) {
 			continue
 		}
 
@@ -796,20 +813,65 @@ func (s *irrigationService) ProcessDueIrrigationSchedules(ctx context.Context) e
 			continue
 		}
 
-		duration := sched.DurationSeconds
-		if _, err := s.fireIrrigationCommand(ctx, device, sched.UserID, "START", &duration, sql.NullInt64{Int64: sched.ID, Valid: true}); err != nil {
-			firstErr = errors.Join(firstErr, err)
+		if !now.Before(runAt.Add(scheduleGraceWindow)) {
+			firstErr = errors.Join(firstErr, s.reportMissedRun(ctx, sched, device, runAt, now))
+			continue
 		}
 
-		if err := s.store.UpdateIrrigationScheduleLastTriggered(ctx, db.UpdateIrrigationScheduleLastTriggeredParams{
-			ID:              sched.ID,
-			LastTriggeredAt: sql.NullTime{Time: now, Valid: true},
-		}); err != nil {
+		// HUMIDITY: water only when the soil is below the target. It used to
+		// start anyway and stop ~20 s later, with a "starting soon" push and
+		// a fake irrigation in the history.
+		if sched.IrrigationMode == "HUMIDITY" && sched.MoistureThreshold.Valid &&
+			device.SoilMoisture.Valid && device.SoilMoisture.Int32 >= sched.MoistureThreshold.Int32 {
+			firstErr = errors.Join(firstErr, s.markRunHandled(ctx, sched.ID, now))
+			continue
+		}
+
+		duration := sched.DurationSeconds
+		_, err = s.fireIrrigationCommand(ctx, device, sched.UserID, "START", &duration, sql.NullInt64{Int64: sched.ID, Valid: true})
+		switch {
+		case err == nil, errors.Is(err, ErrDeviceAlreadyIrrigating):
+			firstErr = errors.Join(firstErr, s.markRunHandled(ctx, sched.ID, now))
+		case errors.Is(err, ErrDeviceOffline), errors.Is(err, ErrDeviceHasPendingCommand),
+			errors.Is(err, ErrDeviceInactive):
+			// Expected while the sensor is away: try again next tick.
+		default:
 			firstErr = errors.Join(firstErr, err)
 		}
 	}
 
 	return firstErr
+}
+
+// todaysRun is the time the schedule runs today, if it runs today.
+func todaysRun(sched db.IrrigationSchedule, now time.Time) (time.Time, bool) {
+	if !scheduleRunsOnWeekday(sched.DaysOfWeek, now.Weekday()) {
+		return time.Time{}, false
+	}
+	return time.Date(now.Year(), now.Month(), now.Day(),
+		sched.StartTime.Hour(), sched.StartTime.Minute(), 0, 0, now.Location()), true
+}
+
+func (s *irrigationService) markRunHandled(ctx context.Context, scheduleID int64, now time.Time) error {
+	return s.store.UpdateIrrigationScheduleLastTriggered(ctx, db.UpdateIrrigationScheduleLastTriggeredParams{
+		ID:              scheduleID,
+		LastTriggeredAt: sql.NullTime{Time: now, Valid: true},
+	})
+}
+
+// reportMissedRun tells the user a scheduled irrigation did not happen, and
+// marks the run handled so they are told only once.
+func (s *irrigationService) reportMissedRun(ctx context.Context, sched db.IrrigationSchedule, device db.Device, runAt, now time.Time) error {
+	reason := "O sistema não conseguiu enviar o comando a tempo."
+	if !device.IsOnline {
+		reason = "O sensor estava offline."
+	}
+	title := "Irrigação agendada não aconteceu"
+	body := fmt.Sprintf("%s não irrigou às %s. %s", device.Name, runAt.Format("15:04"), reason)
+	return errors.Join(
+		s.notificationService.CreateAndDeliver(ctx, sched.UserID, NotificationTypeIrrigationFailure, title, body),
+		s.markRunHandled(ctx, sched.ID, now),
+	)
 }
 
 // ProcessUpcomingIrrigationNotifications warns users a few minutes before an
@@ -946,7 +1008,7 @@ func (s *irrigationService) closeUnreachableIrrigation(ctx context.Context, row 
 	}
 	title := "Não foi possível desligar a irrigação"
 	body := fmt.Sprintf("%s ficou offline antes do fim da irrigação. Confira a válvula no local.", device.Name)
-	return s.notificationService.CreateAndDeliver(ctx, row.UserID, NotificationTypeAutoIrrigationStart, title, body)
+	return s.notificationService.CreateAndDeliver(ctx, row.UserID, NotificationTypeIrrigationFailure, title, body)
 }
 
 // normalizeScheduleMode defaults an empty mode to DURATION and requires
@@ -975,12 +1037,6 @@ func scheduleRunsOnWeekday(daysOfWeek string, weekday time.Weekday) bool {
 		}
 	}
 	return false
-}
-
-func isSameLocalDay(a, b time.Time) bool {
-	ay, am, ad := a.In(b.Location()).Date()
-	by, bm, bd := b.Date()
-	return ay == by && am == bm && ad == bd
 }
 
 func validateScheduleDays(value string) error {

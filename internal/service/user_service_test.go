@@ -232,6 +232,7 @@ func TestDeleteAccountSetsDeletedAndRevokesSessions(t *testing.T) {
 	store := mockdb.NewMockStore(ctrl)
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
+	expectNoDevicesToRelease(store, user.ID)
 	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)
 	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(nil)
 
@@ -561,9 +562,72 @@ func TestDeleteAccountFailsWhenSessionsCannotBeRevoked(t *testing.T) {
 	store := mockdb.NewMockStore(ctrl)
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
+	expectNoDevicesToRelease(store, user.ID)
 	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)
 	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(sql.ErrConnDone)
 
 	err = newTestUserService(store).DeleteAccount(context.Background(), user.Uuid, "senha-atual-ok")
 	require.ErrorIs(t, err, sql.ErrConnDone)
+}
+
+func expectNoDevicesToRelease(store *mockdb.MockStore, userID int64) {
+	store.EXPECT().ListControllerDeviceUuidsByUser(gomock.Any(), sql.NullInt64{Int64: userID, Valid: true}).Return(nil, nil)
+	store.EXPECT().DeletePushTokensForUser(gomock.Any(), userID).Return(nil)
+	store.EXPECT().DeleteOAuthIdentitiesForUser(gomock.Any(), userID).Return(nil)
+}
+
+// Deleting the account releases the controllers, so they can be added to
+// another account, and revokes their broker logins.
+func TestDeleteAccountReleasesControllers(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	hashed, err := util.HashPassword("senha-atual-ok")
+	require.NoError(t, err)
+	user := db.User{ID: 5, Uuid: uuid.New(), HashedPassword: hashed}
+	controller := db.ControllerDevice{ID: 30, Uuid: uuid.New(), ControllerDeviceUid: "AABBCCDDEE01"}
+	sensor := db.DetachDevicesFromControllerRow{ID: 31, DeviceUid: "AABBCCDDEE02"}
+	ctrlID := sql.NullInt64{Int64: controller.ID, Valid: true}
+
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
+	store.EXPECT().ListControllerDeviceUuidsByUser(gomock.Any(), gomock.Any()).Return([]uuid.UUID{controller.Uuid}, nil)
+	store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), db.UnlinkControllerDeviceFromUserParams{
+		Uuid: controller.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+	}).Return(controller, nil)
+	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), ctrlID).Return(false, nil)
+	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), ctrlID).Return(nil)
+	store.EXPECT().DeleteIrrigationPreferencesForController(gomock.Any(), ctrlID).Return(nil)
+	store.EXPECT().DetachDevicesFromController(gomock.Any(), ctrlID).Return([]db.DetachDevicesFromControllerRow{sensor}, nil)
+	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+	store.EXPECT().DeletePushTokensForUser(gomock.Any(), user.ID).Return(nil)
+	store.EXPECT().DeleteOAuthIdentitiesForUser(gomock.Any(), user.ID).Return(nil)
+	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)
+	store.EXPECT().BlockAllSessionsForUser(gomock.Any(), user.ID).Return(nil)
+
+	err = newTestUserService(store).DeleteAccount(context.Background(), user.Uuid, "senha-atual-ok")
+	require.NoError(t, err)
+}
+
+// With a valve open the account is not deleted: afterwards nobody could
+// close it from the app.
+func TestDeleteAccountRefusedWhileIrrigating(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	hashed, err := util.HashPassword("senha-atual-ok")
+	require.NoError(t, err)
+	user := db.User{ID: 6, Uuid: uuid.New(), HashedPassword: hashed}
+	controller := db.ControllerDevice{ID: 40, Uuid: uuid.New()}
+
+	store := mockdb.NewMockStore(ctrl)
+	mockdb.ExpectTx(store)
+	store.EXPECT().GetUser(gomock.Any(), user.Uuid).Return(user, nil)
+	store.EXPECT().ListControllerDeviceUuidsByUser(gomock.Any(), gomock.Any()).Return([]uuid.UUID{controller.Uuid}, nil)
+	store.EXPECT().UnlinkControllerDeviceFromUser(gomock.Any(), gomock.Any()).Return(controller, nil)
+	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), gomock.Any()).Return(true, nil)
+
+	err = newTestUserService(store).DeleteAccount(context.Background(), user.Uuid, "senha-atual-ok")
+	require.ErrorIs(t, err, service.ErrStopIrrigationFirst)
 }

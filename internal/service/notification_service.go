@@ -17,6 +17,8 @@ const (
 	NotificationTypeBatteryLow           = "BATTERY_LOW"
 	NotificationTypePlatformAnnouncement = "PLATFORM_ANNOUNCEMENT"
 	NotificationTypeSupportReply         = "SUPPORT_REPLY"
+	// An irrigation that should have happened (or stopped) and didn't.
+	NotificationTypeIrrigationFailure = "IRRIGATION_FAILURE"
 
 	notificationSourceSystem = "SYSTEM"
 	notificationSourceAdmin  = "ADMIN"
@@ -27,8 +29,11 @@ const (
 // delivered, like an important platform-wide notice, not an opt-in alert.
 var preferenceCatalog = []string{
 	NotificationTypeAutoIrrigationStart,
+	NotificationTypeIrrigationFailure,
 	NotificationTypeLowHumidity,
 	NotificationTypeBatteryLow,
+	NotificationTypeFirmwareUpdate,
+	NotificationTypeSupportReply,
 }
 
 type NotificationService interface {
