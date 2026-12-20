@@ -23,3 +23,23 @@ func IrrigationSchedule(irrigation service.IrrigationService) Job {
 		},
 	}
 }
+
+// AutomaticIrrigation waters the zones in automatic mode when their soil is
+// dry. Once a minute is plenty: sensors report every few minutes.
+func AutomaticIrrigation(irrigation service.IrrigationService) Job {
+	return Job{
+		Name:     "automatic-irrigation",
+		Interval: time.Minute,
+		Run:      irrigation.ProcessAutomaticIrrigation,
+	}
+}
+
+// DeviceAlerts tells owners about dry soil, low batteries and sensors that
+// went offline.
+func DeviceAlerts(alerts service.DeviceAlertService) Job {
+	return Job{
+		Name:     "device-alerts",
+		Interval: 5 * time.Minute,
+		Run:      alerts.ProcessDeviceAlerts,
+	}
+}

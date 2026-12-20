@@ -3,13 +3,15 @@ package mqtt
 // TelemetryPayload is the expected JSON payload published by ESP32 devices.
 // Pointer fields are optional: older firmware does not send them.
 type TelemetryPayload struct {
-	Status               string `json:"status"`
-	IPAddress            string `json:"ip_address"`
-	WifiSSID             string `json:"wifi_ssid"`
-	SoilMoisture         *int32 `json:"soil_moisture"`
-	SoilRaw              *int32 `json:"soil_raw"`
-	SensorOK             *bool  `json:"sensor_ok"`
-	RSSI                 *int32 `json:"rssi"`
+	Status       string `json:"status"`
+	IPAddress    string `json:"ip_address"`
+	WifiSSID     string `json:"wifi_ssid"`
+	SoilMoisture *int32 `json:"soil_moisture"`
+	SoilRaw      *int32 `json:"soil_raw"`
+	SensorOK     *bool  `json:"sensor_ok"`
+	RSSI         *int32 `json:"rssi"`
+	// Battery charge in percent, from sensors that run on battery.
+	Battery              *int32 `json:"battery"`
 	ProvisioningRequired bool   `json:"provisioning_required"`
 	// Sent by controllers; the source of truth for the installed version.
 	FirmwareVersion string `json:"firmware_version"`

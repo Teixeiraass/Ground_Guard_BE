@@ -8,9 +8,10 @@ INSERT INTO irrigation_preferences (
   start_hour,
   end_hour,
   irrigation_duration_seconds,
-  flow_rate_ml_per_min
+  flow_rate_ml_per_min,
+  skip_when_rain
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 ) RETURNING *;
 
 -- name: GetIrrigationPreference :one
@@ -39,6 +40,7 @@ SET
   start_hour = COALESCE(sqlc.narg('start_hour'), start_hour),
   end_hour = COALESCE(sqlc.narg('end_hour'), end_hour),
   flow_rate_ml_per_min = COALESCE(sqlc.narg('flow_rate_ml_per_min'), flow_rate_ml_per_min),
+  skip_when_rain = COALESCE(sqlc.narg('skip_when_rain'), skip_when_rain),
   updated_at = now()
 WHERE uuid = sqlc.arg('uuid')
 RETURNING *;

@@ -14,6 +14,7 @@ import (
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
+	"github.com/Teixeiraass/ground_guard_be/internal/weather"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/publisher"
 	"github.com/Teixeiraass/ground_guard_be/util"
@@ -53,6 +54,7 @@ type IrrigationService interface {
 	DeleteIrrigationSchedule(ctx context.Context, scheduleUUID uuid.UUID, userID int64) error
 	ProcessDueIrrigationSchedules(ctx context.Context) error
 	ProcessScheduledIrrigationCompletion(ctx context.Context) error
+	ProcessAutomaticIrrigation(ctx context.Context) error
 	ProcessUpcomingIrrigationNotifications(ctx context.Context) error
 }
 
@@ -60,17 +62,37 @@ type irrigationService struct {
 	store               db.Store
 	mqttClient          client.Client
 	notificationService NotificationService
+	rain                weather.RainChecker
+	now                 func() time.Time
+}
+
+// IrrigationOption configures optional collaborators of the service.
+type IrrigationOption func(*irrigationService)
+
+// WithRainChecker lets automatic irrigation skip a run when rain is coming.
+func WithRainChecker(r weather.RainChecker) IrrigationOption {
+	return func(s *irrigationService) {
+		if r != nil {
+			s.rain = r
+		}
+	}
 }
 
 // NewIrrigationService wires notificationService (which already owns the
 // WebSocket hub and push sender) so schedule-triggered notifications reuse
 // the same delivery pipeline as any other notification.
-func NewIrrigationService(store db.Store, mqttClient client.Client, notificationService NotificationService) IrrigationService {
-	return &irrigationService{
+func NewIrrigationService(store db.Store, mqttClient client.Client, notificationService NotificationService, opts ...IrrigationOption) IrrigationService {
+	s := &irrigationService{
 		store:               store,
 		mqttClient:          mqttClient,
 		notificationService: notificationService,
+		rain:                weather.Noop{},
+		now:                 time.Now,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *irrigationService) CreateIrrigationCommand(ctx context.Context, req dto.CreateIrrigationCommandRequest, userID int64) (*db.IrrigationCommand, error) {
@@ -502,6 +524,7 @@ func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req 
 		EndHour:                   endHour,
 		IrrigationDurationSeconds: duration,
 		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
+		SkipWhenRain:              req.SkipWhenRain == nil || *req.SkipWhenRain,
 	}
 
 	preference, err := s.store.CreateIrrigationPreferences(ctx, arg)
@@ -545,6 +568,7 @@ func (s *irrigationService) UpdateIrrigationPreference(ctx context.Context, pref
 		StartHour:                 startHour,
 		EndHour:                   endHour,
 		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
+		SkipWhenRain:              nullBool(req.SkipWhenRain),
 	})
 	if err != nil {
 		return nil, err

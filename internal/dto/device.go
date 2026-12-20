@@ -35,6 +35,7 @@ type DeviceResponse struct {
 	Status             string     `json:"status"`
 	ControllerDeviceId *int64     `json:"controllerDeviceId,omitempty"`
 	SoilMoisture       *int32     `json:"soil_moisture"`
+	BatteryLevel       *int32     `json:"battery_level,omitempty"`
 	SensorOk           *bool      `json:"sensor_ok"`
 	WifiRssi           *int32     `json:"wifi_rssi"`
 	Latitude           *float64   `json:"latitude"`
@@ -65,6 +66,9 @@ func NewDeviceResponse(device db.Device) DeviceResponse {
 	}
 	if device.SoilMoisture.Valid {
 		rsp.SoilMoisture = &device.SoilMoisture.Int32
+	}
+	if device.BatteryLevel.Valid {
+		rsp.BatteryLevel = &device.BatteryLevel.Int32
 	}
 	if device.SoilSensorOk.Valid {
 		rsp.SensorOk = &device.SoilSensorOk.Bool

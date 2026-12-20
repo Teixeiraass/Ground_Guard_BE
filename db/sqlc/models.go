@@ -53,26 +53,30 @@ type ControllerDeviceConfigurationCommand struct {
 }
 
 type Device struct {
-	ID                 int64           `json:"id"`
-	Uuid               uuid.UUID       `json:"uuid"`
-	DeviceUid          string          `json:"device_uid"`
-	Name               string          `json:"name"`
-	LastUpdate         time.Time       `json:"last_update"`
-	LastSeen           sql.NullTime    `json:"last_seen"`
-	Status             string          `json:"status"`
-	CreatedAt          time.Time       `json:"created_at"`
-	QrToken            string          `json:"qr_token"`
-	QrCodeFile         sql.NullString  `json:"qr_code_file"`
-	IsOnline           bool            `json:"is_online"`
-	IsIrrigating       bool            `json:"is_irrigating"`
-	SoilMoisture       sql.NullInt32   `json:"soil_moisture"`
-	ControllerDeviceID sql.NullInt64   `json:"controller_device_id"`
-	GroupID            sql.NullInt64   `json:"group_id"`
-	SoilSensorOk       sql.NullBool    `json:"soil_sensor_ok"`
-	SoilRaw            sql.NullInt32   `json:"soil_raw"`
-	WifiRssi           sql.NullInt32   `json:"wifi_rssi"`
-	Latitude           sql.NullFloat64 `json:"latitude"`
-	Longitude          sql.NullFloat64 `json:"longitude"`
+	ID                   int64           `json:"id"`
+	Uuid                 uuid.UUID       `json:"uuid"`
+	DeviceUid            string          `json:"device_uid"`
+	Name                 string          `json:"name"`
+	LastUpdate           time.Time       `json:"last_update"`
+	LastSeen             sql.NullTime    `json:"last_seen"`
+	Status               string          `json:"status"`
+	CreatedAt            time.Time       `json:"created_at"`
+	QrToken              string          `json:"qr_token"`
+	QrCodeFile           sql.NullString  `json:"qr_code_file"`
+	IsOnline             bool            `json:"is_online"`
+	IsIrrigating         bool            `json:"is_irrigating"`
+	SoilMoisture         sql.NullInt32   `json:"soil_moisture"`
+	ControllerDeviceID   sql.NullInt64   `json:"controller_device_id"`
+	GroupID              sql.NullInt64   `json:"group_id"`
+	SoilSensorOk         sql.NullBool    `json:"soil_sensor_ok"`
+	SoilRaw              sql.NullInt32   `json:"soil_raw"`
+	WifiRssi             sql.NullInt32   `json:"wifi_rssi"`
+	Latitude             sql.NullFloat64 `json:"latitude"`
+	Longitude            sql.NullFloat64 `json:"longitude"`
+	BatteryLevel         sql.NullInt32   `json:"battery_level"`
+	LowMoistureAlertedAt sql.NullTime    `json:"low_moisture_alerted_at"`
+	BatteryAlertedAt     sql.NullTime    `json:"battery_alerted_at"`
+	OfflineAlertedAt     sql.NullTime    `json:"offline_alerted_at"`
 }
 
 type DeviceGroup struct {
@@ -181,6 +185,11 @@ type IrrigationPreference struct {
 	CreatedAt                 time.Time     `json:"created_at"`
 	UpdatedAt                 time.Time     `json:"updated_at"`
 	FlowRateMlPerMin          sql.NullInt32 `json:"flow_rate_ml_per_min"`
+	SkipWhenRain              bool          `json:"skip_when_rain"`
+	DrySince                  sql.NullTime  `json:"dry_since"`
+	LastAutoRunAt             sql.NullTime  `json:"last_auto_run_at"`
+	AutoRunsDate              sql.NullTime  `json:"auto_runs_date"`
+	AutoRunsCount             int32         `json:"auto_runs_count"`
 }
 
 type IrrigationPreferencesHistory struct {

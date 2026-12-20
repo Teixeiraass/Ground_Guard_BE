@@ -18,7 +18,7 @@ const assignDeviceToGroup = `-- name: AssignDeviceToGroup :one
 UPDATE devices
 SET group_id = $2
 WHERE uuid = $1
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type AssignDeviceToGroupParams struct {
@@ -50,6 +50,10 @@ func (q *Queries) AssignDeviceToGroup(ctx context.Context, arg AssignDeviceToGro
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -66,7 +70,7 @@ INSERT INTO devices (
   controller_device_id
 ) VALUES (
   $1, $2, $3, $4, $5, $6, $7, $8
-) RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+) RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type CreateDeviceParams struct {
@@ -113,6 +117,10 @@ func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (Dev
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -155,7 +163,7 @@ func (q *Queries) DetachDevicesFromController(ctx context.Context, controllerDev
 }
 
 const getDevice = `-- name: GetDevice :one
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
+SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at FROM devices
 WHERE uuid = $1 LIMIT 1
 `
 
@@ -183,12 +191,16 @@ func (q *Queries) GetDevice(ctx context.Context, argUuid uuid.UUID) (Device, err
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
 
 const getDeviceByID = `-- name: GetDeviceByID :one
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
+SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at FROM devices
 WHERE id = $1 LIMIT 1
 `
 
@@ -216,12 +228,16 @@ func (q *Queries) GetDeviceByID(ctx context.Context, id int64) (Device, error) {
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
 
 const getDeviceByUID = `-- name: GetDeviceByUID :one
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
+SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at FROM devices
 WHERE device_uid = $1 LIMIT 1
 `
 
@@ -249,12 +265,16 @@ func (q *Queries) GetDeviceByUID(ctx context.Context, deviceUid string) (Device,
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
 
 const getDeviceForUpdate = `-- name: GetDeviceForUpdate :one
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
+SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at FROM devices
 WHERE uuid = $1 LIMIT 1
 FOR NO KEY UPDATE
 `
@@ -283,6 +303,10 @@ func (q *Queries) GetDeviceForUpdate(ctx context.Context, argUuid uuid.UUID) (De
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -321,7 +345,7 @@ const linkDeviceToControllerDeviceByQrToken = `-- name: LinkDeviceToControllerDe
 UPDATE devices
 SET controller_device_id = $2
 WHERE qr_token = $1 AND controller_device_id IS NULL
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type LinkDeviceToControllerDeviceByQrTokenParams struct {
@@ -353,6 +377,10 @@ func (q *Queries) LinkDeviceToControllerDeviceByQrToken(ctx context.Context, arg
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -365,7 +393,7 @@ WHERE devices.qr_token = $1
   AND controller_devices.uuid = $2
   AND controller_devices.user_id = $3
   AND devices.controller_device_id IS NULL
-RETURNING devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude
+RETURNING devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude, devices.battery_level, devices.low_moisture_alerted_at, devices.battery_alerted_at, devices.offline_alerted_at
 `
 
 type LinkDeviceToUserControllerByQrTokenParams struct {
@@ -398,6 +426,10 @@ func (q *Queries) LinkDeviceToUserControllerByQrToken(ctx context.Context, arg L
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -437,7 +469,7 @@ func (q *Queries) ListDeviceUuidsByIDs(ctx context.Context, ids []int64) ([]List
 }
 
 const listDevices = `-- name: ListDevices :many
-SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude FROM devices
+SELECT id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at FROM devices
 WHERE controller_device_id = $1
 ORDER BY id
 LIMIT $2
@@ -480,6 +512,10 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Dev
 			&i.WifiRssi,
 			&i.Latitude,
 			&i.Longitude,
+			&i.BatteryLevel,
+			&i.LowMoistureAlertedAt,
+			&i.BatteryAlertedAt,
+			&i.OfflineAlertedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -495,7 +531,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Dev
 }
 
 const listDevicesByControllerUUIDAndUserID = `-- name: ListDevicesByControllerUUIDAndUserID :many
-SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude
+SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude, devices.battery_level, devices.low_moisture_alerted_at, devices.battery_alerted_at, devices.offline_alerted_at
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.uuid = $1
@@ -547,6 +583,10 @@ func (q *Queries) ListDevicesByControllerUUIDAndUserID(ctx context.Context, arg 
 			&i.WifiRssi,
 			&i.Latitude,
 			&i.Longitude,
+			&i.BatteryLevel,
+			&i.LowMoistureAlertedAt,
+			&i.BatteryAlertedAt,
+			&i.OfflineAlertedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -562,7 +602,7 @@ func (q *Queries) ListDevicesByControllerUUIDAndUserID(ctx context.Context, arg 
 }
 
 const listDevicesByUserID = `-- name: ListDevicesByUserID :many
-SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude
+SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude, devices.battery_level, devices.low_moisture_alerted_at, devices.battery_alerted_at, devices.offline_alerted_at
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.user_id = $1
@@ -607,6 +647,10 @@ func (q *Queries) ListDevicesByUserID(ctx context.Context, arg ListDevicesByUser
 			&i.WifiRssi,
 			&i.Latitude,
 			&i.Longitude,
+			&i.BatteryLevel,
+			&i.LowMoistureAlertedAt,
+			&i.BatteryAlertedAt,
+			&i.OfflineAlertedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -625,7 +669,7 @@ const unlinkDeviceFromControllerDevice = `-- name: UnlinkDeviceFromControllerDev
 UPDATE devices
 SET controller_device_id = NULL
 WHERE uuid = $1 AND controller_device_id = $2
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UnlinkDeviceFromControllerDeviceParams struct {
@@ -657,6 +701,10 @@ func (q *Queries) UnlinkDeviceFromControllerDevice(ctx context.Context, arg Unli
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -668,7 +716,7 @@ FROM controller_devices
 WHERE devices.uuid = $1
   AND controller_devices.id = devices.controller_device_id
   AND controller_devices.user_id = $2
-RETURNING devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude
+RETURNING devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_update, devices.last_seen, devices.status, devices.created_at, devices.qr_token, devices.qr_code_file, devices.is_online, devices.is_irrigating, devices.soil_moisture, devices.controller_device_id, devices.group_id, devices.soil_sensor_ok, devices.soil_raw, devices.wifi_rssi, devices.latitude, devices.longitude, devices.battery_level, devices.low_moisture_alerted_at, devices.battery_alerted_at, devices.offline_alerted_at
 `
 
 type UnlinkDeviceFromUserControllerParams struct {
@@ -702,6 +750,10 @@ func (q *Queries) UnlinkDeviceFromUserController(ctx context.Context, arg Unlink
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -712,7 +764,7 @@ SET
     latitude = $1,
     longitude = $2
 WHERE uuid = $3
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateDeviceLocationParams struct {
@@ -745,6 +797,10 @@ func (q *Queries) UpdateDeviceLocation(ctx context.Context, arg UpdateDeviceLoca
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -755,7 +811,7 @@ SET
     status = $2,
     last_seen = NOW()
 WHERE device_uid = $1
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateDeviceRegistrationParams struct {
@@ -787,6 +843,10 @@ func (q *Queries) UpdateDeviceRegistration(ctx context.Context, arg UpdateDevice
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -797,7 +857,7 @@ SET
     is_online = $2,
     is_irrigating = $3
 WHERE device_uid = $1
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateDeviceStateParams struct {
@@ -830,6 +890,10 @@ func (q *Queries) UpdateDeviceState(ctx context.Context, arg UpdateDeviceStatePa
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -842,9 +906,10 @@ SET
     soil_moisture = COALESCE($3, soil_moisture),
     soil_sensor_ok = $4,
     soil_raw = $5,
-    wifi_rssi = $6
-WHERE device_uid = $7
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+    wifi_rssi = $6,
+    battery_level = COALESCE($7, battery_level)
+WHERE device_uid = $8
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateDeviceTelemetryByUIDParams struct {
@@ -854,6 +919,7 @@ type UpdateDeviceTelemetryByUIDParams struct {
 	SoilSensorOk sql.NullBool  `json:"soil_sensor_ok"`
 	SoilRaw      sql.NullInt32 `json:"soil_raw"`
 	WifiRssi     sql.NullInt32 `json:"wifi_rssi"`
+	BatteryLevel sql.NullInt32 `json:"battery_level"`
 	DeviceUid    string        `json:"device_uid"`
 }
 
@@ -866,6 +932,7 @@ func (q *Queries) UpdateDeviceTelemetryByUID(ctx context.Context, arg UpdateDevi
 		arg.SoilSensorOk,
 		arg.SoilRaw,
 		arg.WifiRssi,
+		arg.BatteryLevel,
 		arg.DeviceUid,
 	)
 	var i Device
@@ -890,6 +957,10 @@ func (q *Queries) UpdateDeviceTelemetryByUID(ctx context.Context, arg UpdateDevi
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -898,7 +969,7 @@ const updateDevices = `-- name: UpdateDevices :one
 UPDATE devices
 set status = $2
 WHERE uuid = $1
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateDevicesParams struct {
@@ -930,6 +1001,10 @@ func (q *Queries) UpdateDevices(ctx context.Context, arg UpdateDevicesParams) (D
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }
@@ -938,7 +1013,7 @@ const updateNameDevice = `-- name: UpdateNameDevice :one
 UPDATE devices
 set name = $2
 WHERE uuid = $1
-RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude
+RETURNING id, uuid, device_uid, name, last_update, last_seen, status, created_at, qr_token, qr_code_file, is_online, is_irrigating, soil_moisture, controller_device_id, group_id, soil_sensor_ok, soil_raw, wifi_rssi, latitude, longitude, battery_level, low_moisture_alerted_at, battery_alerted_at, offline_alerted_at
 `
 
 type UpdateNameDeviceParams struct {
@@ -970,6 +1045,10 @@ func (q *Queries) UpdateNameDevice(ctx context.Context, arg UpdateNameDevicePara
 		&i.WifiRssi,
 		&i.Latitude,
 		&i.Longitude,
+		&i.BatteryLevel,
+		&i.LowMoistureAlertedAt,
+		&i.BatteryAlertedAt,
+		&i.OfflineAlertedAt,
 	)
 	return i, err
 }

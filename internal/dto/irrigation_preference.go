@@ -3,6 +3,7 @@ package dto
 import (
 	"database/sql"
 	"math"
+	"time"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
 	"github.com/google/uuid"
@@ -20,6 +21,8 @@ type CreateIrrigationPreferenceRequest struct {
 	IrrigationDurationSeconds *int32 `json:"irrigation_duration_seconds" binding:"omitempty,min=1,max=86400"`
 	// Flow of the zone's valve in litres per minute, used to estimate water use.
 	FlowRateLpm *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
+	// Automatic mode skips a run when rain is forecast. Default true.
+	SkipWhenRain *bool `json:"skip_when_rain"`
 }
 
 // UpdateIrrigationPreferenceRequest changes only the fields that are sent.
@@ -33,6 +36,7 @@ type UpdateIrrigationPreferenceRequest struct {
 	StartHour                 *string  `json:"start_hour" binding:"omitempty"`
 	EndHour                   *string  `json:"end_hour" binding:"omitempty"`
 	FlowRateLpm               *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
+	SkipWhenRain              *bool    `json:"skip_when_rain"`
 }
 
 // FlowRateMlPerMin converts the API's litres per minute to what is stored.
@@ -59,7 +63,12 @@ type IrrigationPreferenceResponse struct {
 	StartHour                 *string   `json:"start_hour,omitempty"`
 	EndHour                   *string   `json:"end_hour,omitempty"`
 	// Litres per minute; absent when the user hasn't set it.
-	FlowRateLpm *float64 `json:"flow_rate_lpm,omitempty"`
+	FlowRateLpm  *float64 `json:"flow_rate_lpm,omitempty"`
+	SkipWhenRain bool     `json:"skip_when_rain"`
+	// Automatic mode state, for the app to explain what it is doing.
+	DrySince      *time.Time `json:"dry_since,omitempty"`
+	LastAutoRunAt *time.Time `json:"last_auto_run_at,omitempty"`
+	AutoRunsToday int32      `json:"auto_runs_today"`
 }
 
 func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreference) IrrigationPreferenceResponse {
@@ -93,9 +102,33 @@ func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreferenc
 		StartHour:                 startHour,
 		EndHour:                   endHour,
 		FlowRateLpm:               flowRate,
+		SkipWhenRain:              irrigationPreference.SkipWhenRain,
+		DrySince:                  nullTimePtr(irrigationPreference.DrySince),
+		LastAutoRunAt:             nullTimePtr(irrigationPreference.LastAutoRunAt),
+		AutoRunsToday:             autoRunsToday(irrigationPreference),
 	}
 }
 
 type GetIrrigationPreferenceRequest struct {
 	UUID string `uri:"uuid" binding:"required"`
+}
+
+func nullTimePtr(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+func autoRunsToday(p db.IrrigationPreference) int32 {
+	if !p.AutoRunsDate.Valid {
+		return 0
+	}
+	y, m, d := p.AutoRunsDate.Time.UTC().Date()
+	ny, nm, nd := time.Now().In(time.Local).Date()
+	if y == ny && m == nm && d == nd {
+		return p.AutoRunsCount
+	}
+	return 0
 }

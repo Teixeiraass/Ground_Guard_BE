@@ -1474,6 +1474,21 @@ func (mr *MockStoreMockRecorder) ListAutoUpdateCandidates(arg0 interface{}) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAutoUpdateCandidates", reflect.TypeOf((*MockStore)(nil).ListAutoUpdateCandidates), arg0)
 }
 
+// ListAutomaticIrrigationCandidates mocks base method.
+func (m *MockStore) ListAutomaticIrrigationCandidates(arg0 context.Context) ([]db.ListAutomaticIrrigationCandidatesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAutomaticIrrigationCandidates", arg0)
+	ret0, _ := ret[0].([]db.ListAutomaticIrrigationCandidatesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAutomaticIrrigationCandidates indicates an expected call of ListAutomaticIrrigationCandidates.
+func (mr *MockStoreMockRecorder) ListAutomaticIrrigationCandidates(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAutomaticIrrigationCandidates", reflect.TypeOf((*MockStore)(nil).ListAutomaticIrrigationCandidates), arg0)
+}
+
 // ListControllerDeviceUuidsByUser mocks base method.
 func (m *MockStore) ListControllerDeviceUuidsByUser(arg0 context.Context, arg1 sql.NullInt64) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -1607,6 +1622,21 @@ func (m *MockStore) ListDevicesByUserID(arg0 context.Context, arg1 db.ListDevice
 func (mr *MockStoreMockRecorder) ListDevicesByUserID(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListDevicesByUserID", reflect.TypeOf((*MockStore)(nil).ListDevicesByUserID), arg0, arg1)
+}
+
+// ListDevicesForAlerts mocks base method.
+func (m *MockStore) ListDevicesForAlerts(arg0 context.Context) ([]db.ListDevicesForAlertsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListDevicesForAlerts", arg0)
+	ret0, _ := ret[0].([]db.ListDevicesForAlertsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListDevicesForAlerts indicates an expected call of ListDevicesForAlerts.
+func (mr *MockStoreMockRecorder) ListDevicesForAlerts(arg0 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListDevicesForAlerts", reflect.TypeOf((*MockStore)(nil).ListDevicesForAlerts), arg0)
 }
 
 // ListEnabledIrrigationSchedules mocks base method.
@@ -2024,6 +2054,20 @@ func (mr *MockStoreMockRecorder) Ping(arg0 interface{}) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Ping", reflect.TypeOf((*MockStore)(nil).Ping), arg0)
 }
 
+// RecordAutomaticIrrigationRun mocks base method.
+func (m *MockStore) RecordAutomaticIrrigationRun(arg0 context.Context, arg1 db.RecordAutomaticIrrigationRunParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RecordAutomaticIrrigationRun", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RecordAutomaticIrrigationRun indicates an expected call of RecordAutomaticIrrigationRun.
+func (mr *MockStoreMockRecorder) RecordAutomaticIrrigationRun(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordAutomaticIrrigationRun", reflect.TypeOf((*MockStore)(nil).RecordAutomaticIrrigationRun), arg0, arg1)
+}
+
 // RotateSession mocks base method.
 func (m *MockStore) RotateSession(arg0 context.Context, arg1 uuid.UUID) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -2082,6 +2126,20 @@ func (m *MockStore) SetEmailVerificationToken(arg0 context.Context, arg1 db.SetE
 func (mr *MockStoreMockRecorder) SetEmailVerificationToken(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetEmailVerificationToken", reflect.TypeOf((*MockStore)(nil).SetEmailVerificationToken), arg0, arg1)
+}
+
+// SetIrrigationPreferenceDrySince mocks base method.
+func (m *MockStore) SetIrrigationPreferenceDrySince(arg0 context.Context, arg1 db.SetIrrigationPreferenceDrySinceParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetIrrigationPreferenceDrySince", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetIrrigationPreferenceDrySince indicates an expected call of SetIrrigationPreferenceDrySince.
+func (mr *MockStoreMockRecorder) SetIrrigationPreferenceDrySince(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIrrigationPreferenceDrySince", reflect.TypeOf((*MockStore)(nil).SetIrrigationPreferenceDrySince), arg0, arg1)
 }
 
 // SetIrrigationScheduleGroup mocks base method.
@@ -2276,6 +2334,20 @@ func (m *MockStore) UpdateControllerOtaStatus(arg0 context.Context, arg1 db.Upda
 func (mr *MockStoreMockRecorder) UpdateControllerOtaStatus(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateControllerOtaStatus", reflect.TypeOf((*MockStore)(nil).UpdateControllerOtaStatus), arg0, arg1)
+}
+
+// UpdateDeviceAlertMarks mocks base method.
+func (m *MockStore) UpdateDeviceAlertMarks(arg0 context.Context, arg1 db.UpdateDeviceAlertMarksParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateDeviceAlertMarks", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateDeviceAlertMarks indicates an expected call of UpdateDeviceAlertMarks.
+func (mr *MockStoreMockRecorder) UpdateDeviceAlertMarks(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateDeviceAlertMarks", reflect.TypeOf((*MockStore)(nil).UpdateDeviceAlertMarks), arg0, arg1)
 }
 
 // UpdateDeviceGroupName mocks base method.

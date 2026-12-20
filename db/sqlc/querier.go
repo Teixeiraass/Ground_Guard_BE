@@ -129,6 +129,8 @@ type Querier interface {
 	// a HUMIDITY schedule that still exists, the moisture target.
 	ListActiveIrrigationActions(ctx context.Context) ([]ListActiveIrrigationActionsRow, error)
 	ListAutoUpdateCandidates(ctx context.Context) ([]ControllerDevice, error)
+	// Zones in automatic mode whose sensor is on a controller of an active user.
+	ListAutomaticIrrigationCandidates(ctx context.Context) ([]ListAutomaticIrrigationCandidatesRow, error)
 	ListControllerDeviceUuidsByUser(ctx context.Context, userID sql.NullInt64) ([]uuid.UUID, error)
 	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
 	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)
@@ -140,6 +142,7 @@ type Querier interface {
 	// account must not keep showing its readings (or taking commands) here.
 	ListDevicesByGroupID(ctx context.Context, groupID sql.NullInt64) ([]Device, error)
 	ListDevicesByUserID(ctx context.Context, arg ListDevicesByUserIDParams) ([]Device, error)
+	ListDevicesForAlerts(ctx context.Context) ([]ListDevicesForAlertsRow, error)
 	// Only schedules whose author is still an active user AND still owns the
 	// device. A schedule left behind by a previous owner (or by a banned or
 	// deleted account) must never water someone else's garden.
@@ -170,6 +173,8 @@ type Querier interface {
 	MarkPasswordResetTokenUsed(ctx context.Context, id int64) error
 	MarkSupportMessagesRead(ctx context.Context, arg MarkSupportMessagesReadParams) error
 	MarkUserEmailVerified(ctx context.Context, argUuid uuid.UUID) (User, error)
+	// The soil has to be dry for the whole wait time again before the next run.
+	RecordAutomaticIrrigationRun(ctx context.Context, arg RecordAutomaticIrrigationRunParams) error
 	// Atomic: of two concurrent refreshes with the same token only one gets a row.
 	RotateSession(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	SetControllerAutoUpdate(ctx context.Context, arg SetControllerAutoUpdateParams) (ControllerDevice, error)
@@ -177,6 +182,7 @@ type Querier interface {
 	// a different hash later never replaces it.
 	SetControllerDeviceClaimHashIfAbsent(ctx context.Context, arg SetControllerDeviceClaimHashIfAbsentParams) (ControllerDevice, error)
 	SetEmailVerificationToken(ctx context.Context, arg SetEmailVerificationTokenParams) (User, error)
+	SetIrrigationPreferenceDrySince(ctx context.Context, arg SetIrrigationPreferenceDrySinceParams) error
 	SetIrrigationScheduleGroup(ctx context.Context, arg SetIrrigationScheduleGroupParams) error
 	// The row stays (history, support tickets and audit point to it), but
 	// nothing personal is kept: the email and username are freed so the person
@@ -195,6 +201,7 @@ type Querier interface {
 	UpdateControllerDeviceState(ctx context.Context, arg UpdateControllerDeviceStateParams) (ControllerDevice, error)
 	UpdateControllerDeviceTelemetryByUID(ctx context.Context, arg UpdateControllerDeviceTelemetryByUIDParams) (ControllerDevice, error)
 	UpdateControllerOtaStatus(ctx context.Context, arg UpdateControllerOtaStatusParams) (ControllerDevice, error)
+	UpdateDeviceAlertMarks(ctx context.Context, arg UpdateDeviceAlertMarksParams) error
 	UpdateDeviceGroupName(ctx context.Context, arg UpdateDeviceGroupNameParams) (DeviceGroup, error)
 	UpdateDeviceLocation(ctx context.Context, arg UpdateDeviceLocationParams) (Device, error)
 	UpdateDeviceRegistration(ctx context.Context, arg UpdateDeviceRegistrationParams) (Device, error)

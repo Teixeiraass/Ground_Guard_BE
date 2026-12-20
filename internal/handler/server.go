@@ -16,6 +16,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/routes"
 	"github.com/Teixeiraass/ground_guard_be/internal/service"
 	"github.com/Teixeiraass/ground_guard_be/internal/session"
+	"github.com/Teixeiraass/ground_guard_be/internal/weather"
 	"github.com/Teixeiraass/ground_guard_be/internal/worker"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/dynsec"
@@ -88,7 +89,8 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 
 	wsHandler := websocket.NewHandler(hub, strings.Split(config.AllowedOrigins, ","))
 
-	irrigationService := service.NewIrrigationService(store, mqttClient, notificationService)
+	irrigationService := service.NewIrrigationService(store, mqttClient, notificationService,
+		service.WithRainChecker(weather.New(config.OpenWeatherAPIKey)))
 
 	server := &Server{
 		config:                  config,
@@ -116,6 +118,8 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 			worker.IrrigationTimeout(store),
 			worker.FirmwareUpdate(firmwareService),
 			worker.IrrigationSchedule(irrigationService),
+			worker.AutomaticIrrigation(irrigationService),
+			worker.DeviceAlerts(service.NewDeviceAlertService(store, notificationService)),
 		),
 	}
 	if config.RateLimitEnabled {

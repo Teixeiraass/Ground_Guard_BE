@@ -123,7 +123,8 @@ SET
     soil_moisture = COALESCE(sqlc.narg(soil_moisture), soil_moisture),
     soil_sensor_ok = sqlc.narg(soil_sensor_ok),
     soil_raw = sqlc.narg(soil_raw),
-    wifi_rssi = sqlc.narg(wifi_rssi)
+    wifi_rssi = sqlc.narg(wifi_rssi),
+    battery_level = COALESCE(sqlc.narg(battery_level), battery_level)
 WHERE device_uid = @device_uid
 RETURNING *;
 

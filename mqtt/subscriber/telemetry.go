@@ -597,6 +597,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 		SoilSensorOk: nullBool(telemetry.SensorOK),
 		SoilRaw:      nullInt32(telemetry.SoilRaw),
 		WifiRssi:     nullInt32(telemetry.RSSI),
+		BatteryLevel: validBattery(telemetry.Battery),
 	})
 	if err != nil {
 		return fmt.Errorf("update device telemetry: %w", err)
@@ -640,10 +641,21 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 		if telemetry.SensorOK != nil {
 			event["sensor_ok"] = *telemetry.SensorOK
 		}
+		if b := validBattery(telemetry.Battery); b.Valid {
+			event["battery"] = b.Int32
+		}
 		s.hub.BroadcastToUser(userID.Int64, event)
 	}
 	log.Printf("mqtt telemetry device updated device_uid=%s status=%s ip=%s wifi_ssid=%s",
 		deviceUID, status, telemetry.IPAddress, telemetry.WifiSSID)
 
 	return nil
+}
+
+// validBattery drops readings outside 0–100 (a broken divider or garbage).
+func validBattery(v *int32) sql.NullInt32 {
+	if v == nil || *v < 0 || *v > 100 {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: *v, Valid: true}
 }

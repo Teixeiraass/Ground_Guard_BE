@@ -19,6 +19,8 @@ const (
 	NotificationTypeSupportReply         = "SUPPORT_REPLY"
 	// An irrigation that should have happened (or stopped) and didn't.
 	NotificationTypeIrrigationFailure = "IRRIGATION_FAILURE"
+	// A sensor that has been offline for a while.
+	NotificationTypeDeviceOffline = "DEVICE_OFFLINE"
 
 	notificationSourceSystem = "SYSTEM"
 	notificationSourceAdmin  = "ADMIN"
@@ -32,6 +34,7 @@ var preferenceCatalog = []string{
 	NotificationTypeIrrigationFailure,
 	NotificationTypeLowHumidity,
 	NotificationTypeBatteryLow,
+	NotificationTypeDeviceOffline,
 	NotificationTypeFirmwareUpdate,
 	NotificationTypeSupportReply,
 }

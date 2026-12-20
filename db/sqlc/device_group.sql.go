@@ -121,7 +121,7 @@ func (q *Queries) ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]D
 }
 
 const listDevicesByGroupID = `-- name: ListDevicesByGroupID :many
-SELECT d.id, d.uuid, d.device_uid, d.name, d.last_update, d.last_seen, d.status, d.created_at, d.qr_token, d.qr_code_file, d.is_online, d.is_irrigating, d.soil_moisture, d.controller_device_id, d.group_id, d.soil_sensor_ok, d.soil_raw, d.wifi_rssi, d.latitude, d.longitude
+SELECT d.id, d.uuid, d.device_uid, d.name, d.last_update, d.last_seen, d.status, d.created_at, d.qr_token, d.qr_code_file, d.is_online, d.is_irrigating, d.soil_moisture, d.controller_device_id, d.group_id, d.soil_sensor_ok, d.soil_raw, d.wifi_rssi, d.latitude, d.longitude, d.battery_level, d.low_moisture_alerted_at, d.battery_alerted_at, d.offline_alerted_at
 FROM devices d
 JOIN device_groups g ON g.id = d.group_id
 JOIN controller_devices c ON c.id = d.controller_device_id
@@ -161,6 +161,10 @@ func (q *Queries) ListDevicesByGroupID(ctx context.Context, groupID sql.NullInt6
 			&i.WifiRssi,
 			&i.Latitude,
 			&i.Longitude,
+			&i.BatteryLevel,
+			&i.LowMoistureAlertedAt,
+			&i.BatteryAlertedAt,
+			&i.OfflineAlertedAt,
 		); err != nil {
 			return nil, err
 		}
