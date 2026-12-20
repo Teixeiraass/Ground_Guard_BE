@@ -58,6 +58,7 @@ type UpdateIrrigationScheduleRequest struct {
 type IrrigationScheduleResponse struct {
 	Uuid              uuid.UUID  `json:"uuid"`
 	DeviceID          int64      `json:"device_id"`
+	DeviceUUID        *uuid.UUID `json:"device_uuid,omitempty"`
 	Name              *string    `json:"name,omitempty"`
 	Enabled           bool       `json:"enabled"`
 	StartTime         string     `json:"start_time"`

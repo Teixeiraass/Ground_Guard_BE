@@ -282,9 +282,5 @@ func (server *Server) CreateGroupSchedule(ctx *gin.Context) {
 		return
 	}
 
-	response := make([]dto.IrrigationScheduleResponse, 0, len(schedules))
-	for _, s := range schedules {
-		response = append(response, dto.NewIrrigationScheduleResponse(s))
-	}
-	ctx.JSON(http.StatusCreated, response)
+	ctx.JSON(http.StatusCreated, server.scheduleResponses(ctx, schedules...))
 }

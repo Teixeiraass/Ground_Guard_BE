@@ -164,3 +164,8 @@ UPDATE devices
 SET controller_device_id = NULL, group_id = NULL, latitude = NULL, longitude = NULL
 WHERE controller_device_id = $1
 RETURNING id, device_uid;
+
+-- name: ListDeviceUuidsByIDs :many
+SELECT id, uuid
+FROM devices
+WHERE id = ANY(sqlc.arg(ids)::bigint[]);

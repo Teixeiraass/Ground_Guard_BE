@@ -3,9 +3,13 @@ package handler
 import (
 	"database/sql"
 	"errors"
-	"github.com/Teixeiraass/ground_guard_be/internal/service"
+	"log/slog"
+
 	"net/http"
 	"strings"
+
+	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
+	"github.com/Teixeiraass/ground_guard_be/internal/service"
 
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/middleware"
@@ -56,7 +60,7 @@ func (server *Server) CreateIrrigationSchedule(ctx *gin.Context) {
 		return
 	}
 
-	ctx.JSON(http.StatusCreated, dto.NewIrrigationScheduleResponse(*schedule))
+	ctx.JSON(http.StatusCreated, server.scheduleResponses(ctx, *schedule)[0])
 }
 
 // ListIrrigationSchedules godoc
@@ -77,11 +81,7 @@ func (server *Server) ListIrrigationSchedules(ctx *gin.Context) {
 		return
 	}
 
-	response := make([]dto.IrrigationScheduleResponse, 0, len(schedules))
-	for _, schedule := range schedules {
-		response = append(response, dto.NewIrrigationScheduleResponse(schedule))
-	}
-	ctx.JSON(http.StatusOK, response)
+	ctx.JSON(http.StatusOK, server.scheduleResponses(ctx, schedules...))
 }
 
 // GetIrrigationSchedule godoc
@@ -114,7 +114,7 @@ func (server *Server) GetIrrigationSchedule(ctx *gin.Context) {
 		serverError(ctx, err)
 		return
 	}
-	ctx.JSON(http.StatusOK, dto.NewIrrigationScheduleResponse(*schedule))
+	ctx.JSON(http.StatusOK, server.scheduleResponses(ctx, *schedule)[0])
 }
 
 // UpdateIrrigationSchedule godoc
@@ -157,7 +157,7 @@ func (server *Server) UpdateIrrigationSchedule(ctx *gin.Context) {
 		}
 		return
 	}
-	ctx.JSON(http.StatusOK, dto.NewIrrigationScheduleResponse(*schedule))
+	ctx.JSON(http.StatusOK, server.scheduleResponses(ctx, *schedule)[0])
 }
 
 // DeleteIrrigationSchedule godoc
@@ -188,4 +188,35 @@ func (server *Server) DeleteIrrigationSchedule(ctx *gin.Context) {
 		return
 	}
 	ctx.Status(http.StatusNoContent)
+}
+
+// scheduleResponses adds each schedule's sensor UUID, which is how the app
+// identifies sensors (it never sees the internal id). Without it the edit
+// screen could not show which sensor a schedule waters. Best effort: if the
+// lookup fails the schedules are still returned.
+func (server *Server) scheduleResponses(ctx *gin.Context, schedules ...db.IrrigationSchedule) []dto.IrrigationScheduleResponse {
+	ids := make([]int64, 0, len(schedules))
+	for _, s := range schedules {
+		ids = append(ids, s.DeviceID)
+	}
+	uuids := map[int64]uuid.UUID{}
+	if len(ids) > 0 {
+		rows, err := server.store.ListDeviceUuidsByIDs(ctx, ids)
+		if err != nil {
+			slog.WarnContext(ctx, "schedule device uuids lookup failed", "error", err)
+		}
+		for _, row := range rows {
+			uuids[row.ID] = row.Uuid
+		}
+	}
+
+	response := make([]dto.IrrigationScheduleResponse, 0, len(schedules))
+	for _, s := range schedules {
+		r := dto.NewIrrigationScheduleResponse(s)
+		if id, ok := uuids[s.DeviceID]; ok {
+			r.DeviceUUID = &id
+		}
+		response = append(response, r)
+	}
+	return response
 }

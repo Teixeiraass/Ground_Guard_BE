@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -50,6 +51,11 @@ func TestCreateIrrigationScheduleAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
 	store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
@@ -81,6 +87,11 @@ func TestCreateIrrigationScheduleValidationAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 	require.NoError(t, err)
@@ -111,6 +122,11 @@ func TestListIrrigationSchedulesAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().ListIrrigationSchedules(gomock.Any(), userID).Return([]db.IrrigationSchedule{schedule}, nil)
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
@@ -125,6 +141,8 @@ func TestListIrrigationSchedulesAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
 	require.Len(t, response, 1)
 	require.Equal(t, "22:15", response[0].StartTime)
+	require.NotNil(t, response[0].DeviceUUID)
+	require.Equal(t, deviceUUID, *response[0].DeviceUUID)
 }
 
 func TestCreateIrrigationScheduleHumidityModeRequiresThresholdAPI(t *testing.T) {
@@ -136,6 +154,11 @@ func TestCreateIrrigationScheduleHumidityModeRequiresThresholdAPI(t *testing.T) 
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
 	store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
@@ -179,6 +202,11 @@ func TestGetIrrigationScheduleAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetIrrigationSchedule(gomock.Any(), db.GetIrrigationScheduleParams{Uuid: scheduleUUID, UserID: userID}).Return(schedule, nil)
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
@@ -223,6 +251,11 @@ func TestUpdateIrrigationScheduleAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().UpdateIrrigationSchedule(gomock.Any(), gomock.Eq(db.UpdateIrrigationScheduleParams{
 		Uuid: scheduleUUID, UserID: userID, Name: requestBodyName(requestBody.Name),
@@ -256,6 +289,11 @@ func TestUpdateIrrigationScheduleMissingEnabledAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 	require.NoError(t, err)
@@ -279,6 +317,11 @@ func TestDeleteIrrigationScheduleAPI(t *testing.T) {
 	mockdb.ExpectTx(store)
 	store.EXPECT().GetUser(gomock.Any(), gomock.Any()).AnyTimes().Return(db.User{Status: "ACTIVE"}, nil)
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
+	deviceUUID := util.RandomUuid()
+	store.EXPECT().ListDeviceUuidsByIDs(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+		func(_ context.Context, ids []int64) ([]db.ListDeviceUuidsByIDsRow, error) {
+			return []db.ListDeviceUuidsByIDsRow{{ID: ids[0], Uuid: deviceUUID}}, nil
+		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().DeleteIrrigationSchedule(gomock.Any(), db.DeleteIrrigationScheduleParams{Uuid: scheduleUUID, UserID: userID}).Return(scheduleUUID, nil)
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())

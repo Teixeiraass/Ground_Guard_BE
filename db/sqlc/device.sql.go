@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const assignDeviceToGroup = `-- name: AssignDeviceToGroup :one
@@ -399,6 +400,40 @@ func (q *Queries) LinkDeviceToUserControllerByQrToken(ctx context.Context, arg L
 		&i.Longitude,
 	)
 	return i, err
+}
+
+const listDeviceUuidsByIDs = `-- name: ListDeviceUuidsByIDs :many
+SELECT id, uuid
+FROM devices
+WHERE id = ANY($1::bigint[])
+`
+
+type ListDeviceUuidsByIDsRow struct {
+	ID   int64     `json:"id"`
+	Uuid uuid.UUID `json:"uuid"`
+}
+
+func (q *Queries) ListDeviceUuidsByIDs(ctx context.Context, ids []int64) ([]ListDeviceUuidsByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeviceUuidsByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeviceUuidsByIDsRow{}
+	for rows.Next() {
+		var i ListDeviceUuidsByIDsRow
+		if err := rows.Scan(&i.ID, &i.Uuid); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDevices = `-- name: ListDevices :many

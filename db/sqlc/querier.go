@@ -133,6 +133,7 @@ type Querier interface {
 	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
 	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)
 	ListDeviceSensorHistory(ctx context.Context, arg ListDeviceSensorHistoryParams) ([]DeviceSensorHistory, error)
+	ListDeviceUuidsByIDs(ctx context.Context, ids []int64) ([]ListDeviceUuidsByIDsRow, error)
 	ListDevices(ctx context.Context, arg ListDevicesParams) ([]Device, error)
 	ListDevicesByControllerUUIDAndUserID(ctx context.Context, arg ListDevicesByControllerUUIDAndUserIDParams) ([]Device, error)
 	// Only devices the group's owner still owns: a sensor that moved to another
