@@ -171,25 +171,28 @@ type IrrigationCommand struct {
 }
 
 type IrrigationPreference struct {
-	ID                        int64         `json:"id"`
-	Uuid                      uuid.UUID     `json:"uuid"`
-	DeviceID                  int64         `json:"device_id"`
-	Enabled                   bool          `json:"enabled"`
-	IrrigationMode            string        `json:"irrigation_mode"`
-	MoistureThreshold         int32         `json:"moisture_threshold"`
-	DryTimeMinutes            int32         `json:"dry_time_minutes"`
-	IrrigationDurationSeconds int32         `json:"irrigation_duration_seconds"`
-	MaxIrrigationsPerDay      int32         `json:"max_irrigations_per_day"`
-	StartHour                 sql.NullTime  `json:"start_hour"`
-	EndHour                   sql.NullTime  `json:"end_hour"`
-	CreatedAt                 time.Time     `json:"created_at"`
-	UpdatedAt                 time.Time     `json:"updated_at"`
-	FlowRateMlPerMin          sql.NullInt32 `json:"flow_rate_ml_per_min"`
-	SkipWhenRain              bool          `json:"skip_when_rain"`
-	DrySince                  sql.NullTime  `json:"dry_since"`
-	LastAutoRunAt             sql.NullTime  `json:"last_auto_run_at"`
-	AutoRunsDate              sql.NullTime  `json:"auto_runs_date"`
-	AutoRunsCount             int32         `json:"auto_runs_count"`
+	ID                        int64          `json:"id"`
+	Uuid                      uuid.UUID      `json:"uuid"`
+	DeviceID                  int64          `json:"device_id"`
+	Enabled                   bool           `json:"enabled"`
+	IrrigationMode            string         `json:"irrigation_mode"`
+	MoistureThreshold         int32          `json:"moisture_threshold"`
+	DryTimeMinutes            int32          `json:"dry_time_minutes"`
+	IrrigationDurationSeconds int32          `json:"irrigation_duration_seconds"`
+	MaxIrrigationsPerDay      int32          `json:"max_irrigations_per_day"`
+	StartHour                 sql.NullTime   `json:"start_hour"`
+	EndHour                   sql.NullTime   `json:"end_hour"`
+	CreatedAt                 time.Time      `json:"created_at"`
+	UpdatedAt                 time.Time      `json:"updated_at"`
+	FlowRateMlPerMin          sql.NullInt32  `json:"flow_rate_ml_per_min"`
+	SkipWhenRain              bool           `json:"skip_when_rain"`
+	DrySince                  sql.NullTime   `json:"dry_since"`
+	LastAutoRunAt             sql.NullTime   `json:"last_auto_run_at"`
+	AutoRunsDate              sql.NullTime   `json:"auto_runs_date"`
+	AutoRunsCount             int32          `json:"auto_runs_count"`
+	Crop                      sql.NullString `json:"crop"`
+	CropPhase                 sql.NullString `json:"crop_phase"`
+	SoilType                  sql.NullString `json:"soil_type"`
 }
 
 type IrrigationPreferencesHistory struct {

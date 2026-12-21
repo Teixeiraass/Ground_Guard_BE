@@ -43,6 +43,10 @@ func (server *Server) CreateIrrigationPreference(ctx *gin.Context) {
 			ctx.JSON(http.StatusConflict, errorResponse(err))
 			return
 		}
+		if errors.Is(err, service.ErrInvalidCropProfile) {
+			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
 		log.Printf("erro ao criar irrigation preference: %v", err)
 		serverError(ctx, err)
 		return
@@ -162,7 +166,7 @@ func (server *Server) UpdateIrrigationPreference(ctx *gin.Context) {
 			ctx.JSON(http.StatusNotFound, errorResponse(err))
 			return
 		}
-		if errors.Is(err, service.ErrInvalidStartTime) {
+		if errors.Is(err, service.ErrInvalidStartTime) || errors.Is(err, service.ErrInvalidCropProfile) {
 			ctx.JSON(http.StatusBadRequest, errorResponse(err))
 			return
 		}

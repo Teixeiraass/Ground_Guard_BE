@@ -23,6 +23,15 @@ type CreateIrrigationPreferenceRequest struct {
 	FlowRateLpm *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
 	// Automatic mode skips a run when rain is forecast. Default true.
 	SkipWhenRain *bool `json:"skip_when_rain"`
+	CropProfileFields
+}
+
+// CropProfileFields name what is planted (keys from GET /crop_profiles).
+// The three go together: all or none.
+type CropProfileFields struct {
+	Crop      *string `json:"crop" binding:"omitempty,max=40"`
+	CropPhase *string `json:"crop_phase" binding:"omitempty,max=40"`
+	SoilType  *string `json:"soil_type" binding:"omitempty,max=40"`
 }
 
 // UpdateIrrigationPreferenceRequest changes only the fields that are sent.
@@ -37,6 +46,7 @@ type UpdateIrrigationPreferenceRequest struct {
 	EndHour                   *string  `json:"end_hour" binding:"omitempty"`
 	FlowRateLpm               *float64 `json:"flow_rate_lpm" binding:"omitempty,gt=0,lte=1000"`
 	SkipWhenRain              *bool    `json:"skip_when_rain"`
+	CropProfileFields
 }
 
 // FlowRateMlPerMin converts the API's litres per minute to what is stored.
@@ -69,6 +79,9 @@ type IrrigationPreferenceResponse struct {
 	DrySince      *time.Time `json:"dry_since,omitempty"`
 	LastAutoRunAt *time.Time `json:"last_auto_run_at,omitempty"`
 	AutoRunsToday int32      `json:"auto_runs_today"`
+	Crop          *string    `json:"crop,omitempty"`
+	CropPhase     *string    `json:"crop_phase,omitempty"`
+	SoilType      *string    `json:"soil_type,omitempty"`
 }
 
 func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreference) IrrigationPreferenceResponse {
@@ -106,6 +119,9 @@ func NewIrrigationPreferenceResponse(irrigationPreference db.IrrigationPreferenc
 		DrySince:                  nullTimePtr(irrigationPreference.DrySince),
 		LastAutoRunAt:             nullTimePtr(irrigationPreference.LastAutoRunAt),
 		AutoRunsToday:             autoRunsToday(irrigationPreference),
+		Crop:                      nullStringPtr(irrigationPreference.Crop),
+		CropPhase:                 nullStringPtr(irrigationPreference.CropPhase),
+		SoilType:                  nullStringPtr(irrigationPreference.SoilType),
 	}
 }
 
@@ -131,4 +147,12 @@ func autoRunsToday(p db.IrrigationPreference) int32 {
 		return p.AutoRunsCount
 	}
 	return 0
+}
+
+func nullStringPtr(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
 }

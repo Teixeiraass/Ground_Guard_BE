@@ -24,23 +24,29 @@ INSERT INTO irrigation_preferences (
   end_hour,
   irrigation_duration_seconds,
   flow_rate_ml_per_min,
-  skip_when_rain
+  skip_when_rain,
+  crop,
+  crop_phase,
+  soil_type
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-) RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count
+  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
+) RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count, crop, crop_phase, soil_type
 `
 
 type CreateIrrigationPreferencesParams struct {
-	DeviceID                  int64         `json:"device_id"`
-	IrrigationMode            string        `json:"irrigation_mode"`
-	MoistureThreshold         int32         `json:"moisture_threshold"`
-	DryTimeMinutes            int32         `json:"dry_time_minutes"`
-	MaxIrrigationsPerDay      int32         `json:"max_irrigations_per_day"`
-	StartHour                 sql.NullTime  `json:"start_hour"`
-	EndHour                   sql.NullTime  `json:"end_hour"`
-	IrrigationDurationSeconds int32         `json:"irrigation_duration_seconds"`
-	FlowRateMlPerMin          sql.NullInt32 `json:"flow_rate_ml_per_min"`
-	SkipWhenRain              bool          `json:"skip_when_rain"`
+	DeviceID                  int64          `json:"device_id"`
+	IrrigationMode            string         `json:"irrigation_mode"`
+	MoistureThreshold         int32          `json:"moisture_threshold"`
+	DryTimeMinutes            int32          `json:"dry_time_minutes"`
+	MaxIrrigationsPerDay      int32          `json:"max_irrigations_per_day"`
+	StartHour                 sql.NullTime   `json:"start_hour"`
+	EndHour                   sql.NullTime   `json:"end_hour"`
+	IrrigationDurationSeconds int32          `json:"irrigation_duration_seconds"`
+	FlowRateMlPerMin          sql.NullInt32  `json:"flow_rate_ml_per_min"`
+	SkipWhenRain              bool           `json:"skip_when_rain"`
+	Crop                      sql.NullString `json:"crop"`
+	CropPhase                 sql.NullString `json:"crop_phase"`
+	SoilType                  sql.NullString `json:"soil_type"`
 }
 
 func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrrigationPreferencesParams) (IrrigationPreference, error) {
@@ -55,6 +61,9 @@ func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrr
 		arg.IrrigationDurationSeconds,
 		arg.FlowRateMlPerMin,
 		arg.SkipWhenRain,
+		arg.Crop,
+		arg.CropPhase,
+		arg.SoilType,
 	)
 	var i IrrigationPreference
 	err := row.Scan(
@@ -77,6 +86,9 @@ func (q *Queries) CreateIrrigationPreferences(ctx context.Context, arg CreateIrr
 		&i.LastAutoRunAt,
 		&i.AutoRunsDate,
 		&i.AutoRunsCount,
+		&i.Crop,
+		&i.CropPhase,
+		&i.SoilType,
 	)
 	return i, err
 }
@@ -112,7 +124,7 @@ func (q *Queries) DeleteIrrigationPreferencesForController(ctx context.Context, 
 }
 
 const getIrrigationPreference = `-- name: GetIrrigationPreference :one
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count FROM irrigation_preferences
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count, crop, crop_phase, soil_type FROM irrigation_preferences
 WHERE uuid = $1 LIMIT 1
 `
 
@@ -139,12 +151,15 @@ func (q *Queries) GetIrrigationPreference(ctx context.Context, argUuid uuid.UUID
 		&i.LastAutoRunAt,
 		&i.AutoRunsDate,
 		&i.AutoRunsCount,
+		&i.Crop,
+		&i.CropPhase,
+		&i.SoilType,
 	)
 	return i, err
 }
 
 const getIrrigationPreferenceByDevice = `-- name: GetIrrigationPreferenceByDevice :one
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count FROM irrigation_preferences 
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count, crop, crop_phase, soil_type FROM irrigation_preferences 
 WHERE device_id = $1 LIMIT 1
 `
 
@@ -171,6 +186,9 @@ func (q *Queries) GetIrrigationPreferenceByDevice(ctx context.Context, deviceID 
 		&i.LastAutoRunAt,
 		&i.AutoRunsDate,
 		&i.AutoRunsCount,
+		&i.Crop,
+		&i.CropPhase,
+		&i.SoilType,
 	)
 	return i, err
 }
@@ -211,7 +229,7 @@ func (q *Queries) ListFlowRatesForDevices(ctx context.Context, deviceIds []int64
 }
 
 const listIrrigationPreferences = `-- name: ListIrrigationPreferences :many
-SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count FROM irrigation_preferences
+SELECT id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count, crop, crop_phase, soil_type FROM irrigation_preferences
 ORDER BY id
 LIMIT $1
 OFFSET $2
@@ -251,6 +269,9 @@ func (q *Queries) ListIrrigationPreferences(ctx context.Context, arg ListIrrigat
 			&i.LastAutoRunAt,
 			&i.AutoRunsDate,
 			&i.AutoRunsCount,
+			&i.Crop,
+			&i.CropPhase,
+			&i.SoilType,
 		); err != nil {
 			return nil, err
 		}
@@ -278,9 +299,12 @@ SET
   end_hour = COALESCE($8, end_hour),
   flow_rate_ml_per_min = COALESCE($9, flow_rate_ml_per_min),
   skip_when_rain = COALESCE($10, skip_when_rain),
+  crop = COALESCE($11, crop),
+  crop_phase = COALESCE($12, crop_phase),
+  soil_type = COALESCE($13, soil_type),
   updated_at = now()
-WHERE uuid = $11
-RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count
+WHERE uuid = $14
+RETURNING id, uuid, device_id, enabled, irrigation_mode, moisture_threshold, dry_time_minutes, irrigation_duration_seconds, max_irrigations_per_day, start_hour, end_hour, created_at, updated_at, flow_rate_ml_per_min, skip_when_rain, dry_since, last_auto_run_at, auto_runs_date, auto_runs_count, crop, crop_phase, soil_type
 `
 
 type UpdateIrrigationPreferenceParams struct {
@@ -294,6 +318,9 @@ type UpdateIrrigationPreferenceParams struct {
 	EndHour                   sql.NullTime   `json:"end_hour"`
 	FlowRateMlPerMin          sql.NullInt32  `json:"flow_rate_ml_per_min"`
 	SkipWhenRain              sql.NullBool   `json:"skip_when_rain"`
+	Crop                      sql.NullString `json:"crop"`
+	CropPhase                 sql.NullString `json:"crop_phase"`
+	SoilType                  sql.NullString `json:"soil_type"`
 	Uuid                      uuid.UUID      `json:"uuid"`
 }
 
@@ -309,6 +336,9 @@ func (q *Queries) UpdateIrrigationPreference(ctx context.Context, arg UpdateIrri
 		arg.EndHour,
 		arg.FlowRateMlPerMin,
 		arg.SkipWhenRain,
+		arg.Crop,
+		arg.CropPhase,
+		arg.SoilType,
 		arg.Uuid,
 	)
 	var i IrrigationPreference
@@ -332,6 +362,9 @@ func (q *Queries) UpdateIrrigationPreference(ctx context.Context, arg UpdateIrri
 		&i.LastAutoRunAt,
 		&i.AutoRunsDate,
 		&i.AutoRunsCount,
+		&i.Crop,
+		&i.CropPhase,
+		&i.SoilType,
 	)
 	return i, err
 }

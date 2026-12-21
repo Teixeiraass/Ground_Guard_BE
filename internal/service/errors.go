@@ -29,6 +29,7 @@ var (
 	ErrStopIrrigationFirst = errors.New("stop the irrigation before unlinking the device")
 
 	ErrInvalidStartTime        = errors.New("start_time must use HH:MM format")
+	ErrInvalidCropProfile      = errors.New("crop, crop_phase and soil_type must be sent together and come from GET /crop_profiles")
 	ErrGroupHasNoDevices       = errors.New("group has no devices")
 	ErrUnknownNotificationType = errors.New("unknown notification type")
 	ErrMqttDisabled            = errors.New("mqtt client is disabled")

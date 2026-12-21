@@ -13,6 +13,7 @@ import (
 	"time"
 
 	db "github.com/Teixeiraass/ground_guard_be/db/sqlc"
+	"github.com/Teixeiraass/ground_guard_be/internal/crops"
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/internal/weather"
 	"github.com/Teixeiraass/ground_guard_be/mqtt/client"
@@ -509,6 +510,11 @@ func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req 
 		endHour = sql.NullTime{Time: t, Valid: true}
 	}
 
+	crop, phase, soil, err := cropProfile(req.CropProfileFields)
+	if err != nil {
+		return nil, err
+	}
+
 	duration := defaultPreferenceDurationSeconds
 	if req.IrrigationDurationSeconds != nil {
 		duration = *req.IrrigationDurationSeconds
@@ -525,6 +531,9 @@ func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req 
 		IrrigationDurationSeconds: duration,
 		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
 		SkipWhenRain:              req.SkipWhenRain == nil || *req.SkipWhenRain,
+		Crop:                      crop,
+		CropPhase:                 phase,
+		SoilType:                  soil,
 	}
 
 	preference, err := s.store.CreateIrrigationPreferences(ctx, arg)
@@ -556,6 +565,10 @@ func (s *irrigationService) UpdateIrrigationPreference(ctx context.Context, pref
 	if err != nil {
 		return nil, err
 	}
+	crop, phase, soil, err := cropProfile(req.CropProfileFields)
+	if err != nil {
+		return nil, err
+	}
 
 	preference, err := s.store.UpdateIrrigationPreference(ctx, db.UpdateIrrigationPreferenceParams{
 		Uuid:                      preferenceUUID,
@@ -569,6 +582,9 @@ func (s *irrigationService) UpdateIrrigationPreference(ctx context.Context, pref
 		EndHour:                   endHour,
 		FlowRateMlPerMin:          dto.FlowRateMlPerMin(req.FlowRateLpm),
 		SkipWhenRain:              nullBool(req.SkipWhenRain),
+		Crop:                      crop,
+		CropPhase:                 phase,
+		SoilType:                  soil,
 	})
 	if err != nil {
 		return nil, err
@@ -1162,4 +1178,19 @@ func buildDailyBuckets(start time.Time, count int) []consumptionBucket {
 		buckets = append(buckets, consumptionBucket{label: label})
 	}
 	return buckets
+}
+
+// cropProfile checks the crop fields: none (keep or leave unset), or all
+// three naming a known combination.
+func cropProfile(f dto.CropProfileFields) (crop, phase, soil sql.NullString, err error) {
+	if f.Crop == nil && f.CropPhase == nil && f.SoilType == nil {
+		return crop, phase, soil, nil
+	}
+	if f.Crop == nil || f.CropPhase == nil || f.SoilType == nil ||
+		!crops.Valid(*f.Crop, *f.CropPhase, *f.SoilType) {
+		return crop, phase, soil, ErrInvalidCropProfile
+	}
+	return sql.NullString{String: *f.Crop, Valid: true},
+		sql.NullString{String: *f.CropPhase, Valid: true},
+		sql.NullString{String: *f.SoilType, Valid: true}, nil
 }
