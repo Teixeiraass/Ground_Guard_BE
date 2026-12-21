@@ -37,7 +37,7 @@ func TestTriggerGroupIrrigationPartialFailureDoesNotAbort(t *testing.T) {
 
 	// device OK: segue até publicar o comando com sucesso.
 	store.EXPECT().GetDevice(gomock.Any(), deviceOK.Uuid).Return(deviceOK, nil)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), deviceOK.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: deviceOK.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), deviceOK.ID).Return(false, nil)
 	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), deviceOK.ID).Return(false, nil)
 	store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).
@@ -47,7 +47,7 @@ func TestTriggerGroupIrrigationPartialFailureDoesNotAbort(t *testing.T) {
 
 	// device já irrigando: CreateIrrigationCommand nunca é chamado pra ele.
 	store.EXPECT().GetDevice(gomock.Any(), deviceBusy.Uuid).Return(deviceBusy, nil)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), deviceBusy.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: deviceBusy.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 	store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), deviceBusy.ID).Return(false, nil)
 	store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), deviceBusy.ID).Return(true, nil)
 
@@ -89,7 +89,7 @@ func TestCreateGroupScheduleTagsAllWithGroupID(t *testing.T) {
 	for i, device := range []db.Device{device1, device2} {
 		scheduleID := int64(100 + i)
 		store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
-		store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+		store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 		store.EXPECT().CreateIrrigationSchedule(gomock.Any(), gomock.Any()).
 			Return(db.IrrigationSchedule{ID: scheduleID, DeviceID: device.ID, UserID: userID}, nil)
 		store.EXPECT().SetIrrigationScheduleGroup(gomock.Any(), db.SetIrrigationScheduleGroupParams{

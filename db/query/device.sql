@@ -37,6 +37,7 @@ SELECT devices.*
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.user_id = $1
+   OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = $1)
 ORDER BY devices.id
 LIMIT $2
 OFFSET $3;
@@ -46,7 +47,8 @@ SELECT devices.*
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.uuid = @controller_uuid
-  AND controller_devices.user_id = @user_id
+  AND (controller_devices.user_id = @user_id
+       OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = @user_id))
 ORDER BY devices.id
 LIMIT @page_limit
 OFFSET @page_offset;

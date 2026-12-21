@@ -359,6 +359,9 @@ func TestUnlinkingControllerLeavesNothingOfThePreviousOwner(t *testing.T) {
 		// finds them through the controller).
 		store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), id).Return(nil),
 		store.EXPECT().DeleteIrrigationPreferencesForController(gomock.Any(), id).Return(nil),
+		// The next owner starts with nobody else on the controller.
+		store.EXPECT().DeleteControllerInvitesForController(gomock.Any(), id.Int64).Return(nil),
+		store.EXPECT().DeleteControllerMembersForController(gomock.Any(), id.Int64).Return(nil),
 		store.EXPECT().DetachDevicesFromController(gomock.Any(), id).
 			Return([]db.DetachDevicesFromControllerRow{{ID: 1, DeviceUid: sensorUID}}, nil),
 	)
@@ -611,6 +614,8 @@ func TestUnlinkingControllerFailsAsAWholeWhenTheBrokerIsUnavailable(t *testing.T
 	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), id).Return(false, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), id).Return(nil)
 	store.EXPECT().DeleteIrrigationPreferencesForController(gomock.Any(), id).Return(nil)
+	store.EXPECT().DeleteControllerInvitesForController(gomock.Any(), id.Int64).Return(nil)
+	store.EXPECT().DeleteControllerMembersForController(gomock.Any(), id.Int64).Return(nil)
 	store.EXPECT().DetachDevicesFromController(gomock.Any(), id).Return(nil, nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), controllerUID).Return(nil)
 

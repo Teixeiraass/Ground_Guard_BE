@@ -47,6 +47,10 @@ func (server *Server) CreateIrrigationPreference(ctx *gin.Context) {
 			ctx.JSON(http.StatusBadRequest, errorResponse(err))
 			return
 		}
+		if errors.Is(err, service.ErrDeviceNotOwned) {
+			ctx.JSON(http.StatusForbidden, errorResponse(err))
+			return
+		}
 		log.Printf("erro ao criar irrigation preference: %v", err)
 		serverError(ctx, err)
 		return
@@ -168,6 +172,11 @@ func (server *Server) UpdateIrrigationPreference(ctx *gin.Context) {
 		}
 		if errors.Is(err, service.ErrInvalidStartTime) || errors.Is(err, service.ErrInvalidCropProfile) {
 			ctx.JSON(http.StatusBadRequest, errorResponse(err))
+			return
+		}
+		// A viewer of a shared property can't change its settings.
+		if errors.Is(err, service.ErrDeviceNotOwned) {
+			ctx.JSON(http.StatusForbidden, errorResponse(err))
 			return
 		}
 		serverError(ctx, err)

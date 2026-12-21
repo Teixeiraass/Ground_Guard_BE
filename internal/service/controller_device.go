@@ -211,10 +211,28 @@ func (s *controllerDeviceService) GetControllerDevice(ctx context.Context, devic
 		return nil, err
 	}
 
-	if controllerDevice.UserID.Int64 != userID {
+	// Members of the property see it too.
+	role, err := controllerRole(ctx, s.store, controllerDevice, userID)
+	if err != nil {
+		return nil, err
+	}
+	if role == "" {
 		return nil, ErrDeviceNotOwned
 	}
 
+	return &controllerDevice, nil
+}
+
+// ownedControllerDevice is GetControllerDevice for what only the owner may
+// do (rename, unlink, share).
+func (s *controllerDeviceService) ownedControllerDevice(ctx context.Context, deviceUUID uuid.UUID, userID int64) (*db.ControllerDevice, error) {
+	controllerDevice, err := s.store.GetControllerDevice(ctx, deviceUUID)
+	if err != nil {
+		return nil, err
+	}
+	if !controllerDevice.UserID.Valid || controllerDevice.UserID.Int64 != userID {
+		return nil, ErrDeviceNotOwned
+	}
 	return &controllerDevice, nil
 }
 
@@ -450,6 +468,13 @@ func releaseController(ctx context.Context, q db.Querier, creds dynsec.Credentia
 	if err := q.DeleteIrrigationPreferencesForController(ctx, id); err != nil {
 		return controllerDevice, err
 	}
+	// Whoever gets the controller next starts with nobody else on it.
+	if err := q.DeleteControllerInvitesForController(ctx, controllerDevice.ID); err != nil {
+		return controllerDevice, err
+	}
+	if err := q.DeleteControllerMembersForController(ctx, controllerDevice.ID); err != nil {
+		return controllerDevice, err
+	}
 	sensors, err := q.DetachDevicesFromController(ctx, id)
 	if err != nil {
 		return controllerDevice, err
@@ -463,7 +488,7 @@ func releaseController(ctx context.Context, q db.Querier, creds dynsec.Credentia
 }
 
 func (s *controllerDeviceService) UpdateNameControllerDevice(ctx context.Context, deviceUUID uuid.UUID, name string, userID int64) (*db.ControllerDevice, error) {
-	if _, err := s.GetControllerDevice(ctx, deviceUUID, userID); err != nil {
+	if _, err := s.ownedControllerDevice(ctx, deviceUUID, userID); err != nil {
 		return nil, err
 	}
 

@@ -75,7 +75,14 @@ func (server *Server) GetControllerDevice(ctx *gin.Context) {
 		controllerDeviceError(ctx, err)
 		return
 	}
-	ctx.JSON(http.StatusOK, dto.NewControllerDeviceResponse(*controllerDevice))
+	rsp := dto.NewControllerDeviceResponse(*controllerDevice)
+	role, err := server.MemberService.ControllerRole(ctx, authPayload.UserID, *controllerDevice)
+	if err != nil {
+		serverError(ctx, err)
+		return
+	}
+	rsp.Role = role
+	ctx.JSON(http.StatusOK, rsp)
 }
 
 // GetControllerDeviceByUID returns a controller by its hardware UID.
@@ -176,9 +183,28 @@ func (server *Server) ListControllerDevices(ctx *gin.Context) {
 		serverError(ctx, err)
 		return
 	}
+	// The list includes controllers shared with the user: look their role
+	// up only when there is one.
+	var memberRoles map[int64]string
+	for _, device := range devices {
+		if !device.UserID.Valid || device.UserID.Int64 != authPayload.UserID {
+			memberRoles, err = server.MemberService.Roles(ctx, authPayload.UserID)
+			if err != nil {
+				serverError(ctx, err)
+				return
+			}
+			break
+		}
+	}
 	response := make([]dto.ControllerDeviceResponse, 0, len(devices))
 	for _, device := range devices {
-		response = append(response, dto.NewControllerDeviceResponse(device))
+		rsp := dto.NewControllerDeviceResponse(device)
+		if device.UserID.Valid && device.UserID.Int64 == authPayload.UserID {
+			rsp.Role = service.RoleOwner
+		} else {
+			rsp.Role = memberRoles[device.ID]
+		}
+		response = append(response, rsp)
 	}
 	ctx.JSON(http.StatusOK, response)
 }

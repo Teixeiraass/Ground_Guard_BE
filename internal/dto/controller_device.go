@@ -46,6 +46,8 @@ type ControllerDeviceResponse struct {
 	LastSeen            *time.Time                             `json:"last_seen"`
 	IsOnline            bool                                   `json:"is_online"`
 	Configuration       *ControllerDeviceConfigurationResponse `json:"configuration,omitempty"`
+	// Role is the caller's: OWNER, OPERATOR or VIEWER.
+	Role string `json:"role,omitempty"`
 }
 
 type ControllerDeviceConfigurationResponse struct {

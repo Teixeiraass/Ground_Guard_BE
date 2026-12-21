@@ -176,8 +176,8 @@ func (s *deviceService) GetDevice(ctx context.Context, deviceUUID uuid.UUID, use
 		return nil, err
 	}
 
-	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
-	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
+	// Members of the property see the sensor too.
+	if ok, err := canSeeDevice(ctx, s.store, deviceUUID, userID); err != nil || !ok {
 		return nil, ErrDeviceNotInController
 	}
 

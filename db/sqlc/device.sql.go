@@ -535,7 +535,8 @@ SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.uuid = $1
-  AND controller_devices.user_id = $2
+  AND (controller_devices.user_id = $2
+       OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = $2))
 ORDER BY devices.id
 LIMIT $4
 OFFSET $3
@@ -606,6 +607,7 @@ SELECT devices.id, devices.uuid, devices.device_uid, devices.name, devices.last_
 FROM devices
 JOIN controller_devices ON controller_devices.id = devices.controller_device_id
 WHERE controller_devices.user_id = $1
+   OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = $1)
 ORDER BY devices.id
 LIMIT $2
 OFFSET $3

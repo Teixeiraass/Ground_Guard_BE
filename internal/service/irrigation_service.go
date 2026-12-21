@@ -107,8 +107,8 @@ func (s *irrigationService) CreateIrrigationCommand(ctx context.Context, req dto
 		return nil, err
 	}
 
-	deviceUserID, err := s.store.GetDeviceUserID(ctx, deviceUUID)
-	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
+	// The owner and the members allowed to operate; viewers only watch.
+	if ok, err := canOperateDevice(ctx, s.store, deviceUUID, userID); err != nil || !ok {
 		return nil, ErrDeviceNotOwned
 	}
 
@@ -212,19 +212,24 @@ func (s *irrigationService) fireIrrigationCommand(ctx context.Context, device db
 	return &command, nil
 }
 
-// ensureDeviceOwner reports another user's device as not found, so callers
-// can't even learn that a given id exists.
-func (s *irrigationService) ensureDeviceOwner(ctx context.Context, userID, deviceID int64) error {
+// ensureDeviceAccess reports a device the user can't see as not found, so
+// callers can't even learn that a given id exists. Reading is open to every
+// member of the property; changing (operate) to the owner and operators,
+// and a viewer trying to change gets ErrDeviceNotOwned.
+func (s *irrigationService) ensureDeviceAccess(ctx context.Context, userID, deviceID int64, operate bool) error {
 	device, err := s.store.GetDeviceByID(ctx, deviceID)
 	if err != nil {
 		return err
 	}
-	owner, err := s.store.GetDeviceUserID(ctx, device.Uuid)
+	role, err := deviceRole(ctx, s.store, device.Uuid, userID)
 	if err != nil {
 		return err
 	}
-	if !owner.Valid || owner.Int64 != userID {
+	if role == "" {
 		return sql.ErrNoRows
+	}
+	if operate && !canOperate(role) {
+		return ErrDeviceNotOwned
 	}
 	return nil
 }
@@ -234,7 +239,7 @@ func (s *irrigationService) GetIrrigationCommand(ctx context.Context, commandUUI
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, command.DeviceID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, command.DeviceID, false); err != nil {
 		return nil, err
 	}
 	return &command, nil
@@ -330,7 +335,7 @@ func (s *irrigationService) GetIrrigationHistory(ctx context.Context, actionUUID
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, action.DeviceID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, action.DeviceID, false); err != nil {
 		return nil, err
 	}
 	return &action, nil
@@ -488,7 +493,7 @@ func (s *irrigationService) CreateIrrigationPreference(ctx context.Context, req 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, device.ID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, device.ID, true); err != nil {
 		return nil, err
 	}
 
@@ -553,7 +558,7 @@ func (s *irrigationService) UpdateIrrigationPreference(ctx context.Context, pref
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, current.DeviceID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, current.DeviceID, true); err != nil {
 		return nil, err
 	}
 
@@ -630,7 +635,7 @@ func (s *irrigationService) GetIrrigationPreference(ctx context.Context, prefere
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, preference.DeviceID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, preference.DeviceID, false); err != nil {
 		return nil, err
 	}
 	return &preference, nil
@@ -641,7 +646,7 @@ func (s *irrigationService) GetIrrigationPreferenceByDevice(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureDeviceOwner(ctx, userID, device.ID); err != nil {
+	if err := s.ensureDeviceAccess(ctx, userID, device.ID, false); err != nil {
 		return nil, err
 	}
 
@@ -704,8 +709,7 @@ func (s *irrigationService) resolveDeviceID(ctx context.Context, userID int64, d
 		return nil, err
 	}
 
-	deviceUserID, err := s.store.GetDeviceUserID(ctx, *deviceUUID)
-	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
+	if ok, err := canSeeDevice(ctx, s.store, *deviceUUID, userID); err != nil || !ok {
 		return nil, ErrDeviceNotOwned
 	}
 
@@ -727,8 +731,7 @@ func createIrrigationSchedule(ctx context.Context, q db.Querier, req dto.CreateI
 	if err != nil {
 		return nil, err
 	}
-	deviceUserID, err := q.GetDeviceUserID(ctx, deviceUUID)
-	if err != nil || !deviceUserID.Valid || deviceUserID.Int64 != userID {
+	if ok, err := canOperateDevice(ctx, q, deviceUUID, userID); err != nil || !ok {
 		return nil, ErrDeviceNotOwned
 	}
 

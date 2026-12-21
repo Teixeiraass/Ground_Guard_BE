@@ -23,11 +23,13 @@ type Querier interface {
 	BlockSession(ctx context.Context, id uuid.UUID) error
 	ClaimControllerDeviceByUID(ctx context.Context, arg ClaimControllerDeviceByUIDParams) (ControllerDevice, error)
 	ClearControllerDeviceClaimHash(ctx context.Context, id int64) error
+	ConfirmWhatsappContact(ctx context.Context, userID int64) (WhatsappContact, error)
 	// Atomic: of two concurrent requests with the same token only one gets a row.
 	ConsumePasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error)
 	CountIrrigatingDevicesByController(ctx context.Context, controllerDeviceID sql.NullInt64) (int64, error)
 	CreateControllerDevice(ctx context.Context, arg CreateControllerDeviceParams) (ControllerDevice, error)
 	CreateControllerDeviceConfigurationCommand(ctx context.Context, arg CreateControllerDeviceConfigurationCommandParams) (ControllerDeviceConfigurationCommand, error)
+	CreateControllerInvite(ctx context.Context, arg CreateControllerInviteParams) (ControllerInvite, error)
 	CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error)
 	CreateDeviceGroup(ctx context.Context, arg CreateDeviceGroupParams) (DeviceGroup, error)
 	CreateDeviceSensorHistory(ctx context.Context, arg CreateDeviceSensorHistoryParams) (DeviceSensorHistory, error)
@@ -45,6 +47,11 @@ type Querier interface {
 	CreateSupportMessage(ctx context.Context, arg CreateSupportMessageParams) (SupportMessage, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateUserAcceptedTerm(ctx context.Context, arg CreateUserAcceptedTermParams) (UserAcceptedTerm, error)
+	DeleteControllerInvite(ctx context.Context, arg DeleteControllerInviteParams) (uuid.UUID, error)
+	// A controller that changes hands starts with no members and no invites.
+	DeleteControllerInvitesForController(ctx context.Context, controllerDeviceID int64) error
+	DeleteControllerMember(ctx context.Context, arg DeleteControllerMemberParams) (int64, error)
+	DeleteControllerMembersForController(ctx context.Context, controllerDeviceID int64) error
 	DeleteDeviceGroup(ctx context.Context, arg DeleteDeviceGroupParams) (uuid.UUID, error)
 	DeleteIrrigationAction(ctx context.Context, id int64) error
 	DeleteIrrigationCommand(ctx context.Context, argUuid uuid.UUID) error
@@ -56,6 +63,7 @@ type Querier interface {
 	DeleteIrrigationSchedule(ctx context.Context, arg DeleteIrrigationScheduleParams) (uuid.UUID, error)
 	DeleteIrrigationSchedulesForController(ctx context.Context, controllerDeviceID sql.NullInt64) error
 	DeleteIrrigationSchedulesForDevice(ctx context.Context, deviceID int64) error
+	DeleteMembershipsForUser(ctx context.Context, userID int64) error
 	DeleteMqttDeviceCredential(ctx context.Context, deviceUid string) error
 	DeleteOAuthIdentitiesForUser(ctx context.Context, userID int64) error
 	// Internal cleanup only (the push provider reported the token as dead).
@@ -64,6 +72,7 @@ type Querier interface {
 	// else's token is not enough to silence their notifications.
 	DeletePushTokenForUser(ctx context.Context, arg DeletePushTokenForUserParams) error
 	DeletePushTokensForUser(ctx context.Context, userID int64) error
+	DeleteWhatsappContact(ctx context.Context, userID int64) error
 	// Used when a controller leaves an account: its sensors go with it, without
 	// the previous owner's group or map position.
 	DetachDevicesFromController(ctx context.Context, controllerDeviceID sql.NullInt64) ([]DetachDevicesFromControllerRow, error)
@@ -83,7 +92,10 @@ type Querier interface {
 	GetControllerDeviceByUID(ctx context.Context, controllerDeviceUid string) (ControllerDevice, error)
 	GetControllerDeviceConfigurationCommand(ctx context.Context, argUuid uuid.UUID) (ControllerDeviceConfigurationCommand, error)
 	GetControllerDeviceForUpdate(ctx context.Context, argUuid uuid.UUID) (ControllerDevice, error)
+	GetControllerMemberRole(ctx context.Context, arg GetControllerMemberRoleParams) (string, error)
 	GetDevice(ctx context.Context, argUuid uuid.UUID) (Device, error)
+	// OWNER, OPERATOR or VIEWER; no row when the user can't see the sensor.
+	GetDeviceAccessRole(ctx context.Context, arg GetDeviceAccessRoleParams) (string, error)
 	GetDeviceByID(ctx context.Context, id int64) (Device, error)
 	GetDeviceByUID(ctx context.Context, deviceUid string) (Device, error)
 	GetDeviceForUpdate(ctx context.Context, argUuid uuid.UUID) (Device, error)
@@ -107,6 +119,8 @@ type Querier interface {
 	GetLegalDocument(ctx context.Context, argUuid uuid.UUID) (LegalDocument, error)
 	GetMqttDeviceCredential(ctx context.Context, deviceUid string) (MqttDeviceCredential, error)
 	GetOAuthIdentityByProviderAndSubject(ctx context.Context, arg GetOAuthIdentityByProviderAndSubjectParams) (OauthIdentity, error)
+	// FOR UPDATE: two people typing the same code at once must not both join.
+	GetOpenControllerInviteByCodeHash(ctx context.Context, codeHash string) (ControllerInvite, error)
 	GetPendingControllerDeviceConfigurationCommands(ctx context.Context, attempts int32) ([]ControllerDeviceConfigurationCommand, error)
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 	GetTutorial(ctx context.Context, argUuid uuid.UUID) (Tutorial, error)
@@ -119,7 +133,10 @@ type Querier interface {
 	GetUserByEmail(ctx context.Context, lower string) (User, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
 	GetValidPasswordResetToken(ctx context.Context, tokenHash string) (PasswordResetToken, error)
+	GetWhatsappContact(ctx context.Context, userID int64) (WhatsappContact, error)
+	IncrementWhatsappCodeAttempts(ctx context.Context, userID int64) (int32, error)
 	InvalidatePasswordResetTokensForUser(ctx context.Context, userID int64) error
+	LeaveController(ctx context.Context, arg LeaveControllerParams) (int64, error)
 	LinkDeviceToControllerDeviceByQrToken(ctx context.Context, arg LinkDeviceToControllerDeviceByQrTokenParams) (Device, error)
 	LinkDeviceToUserControllerByQrToken(ctx context.Context, arg LinkDeviceToUserControllerByQrTokenParams) (Device, error)
 	LinkIrrigationCommandAction(ctx context.Context, arg LinkIrrigationCommandActionParams) (IrrigationCommand, error)
@@ -132,7 +149,13 @@ type Querier interface {
 	// Zones in automatic mode whose sensor is on a controller of an active user.
 	ListAutomaticIrrigationCandidates(ctx context.Context) ([]ListAutomaticIrrigationCandidatesRow, error)
 	ListControllerDeviceUuidsByUser(ctx context.Context, userID sql.NullInt64) ([]uuid.UUID, error)
+	// The user's own controllers and those shared with them.
 	ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error)
+	ListControllerMemberUserIDs(ctx context.Context, controllerDeviceID int64) ([]int64, error)
+	ListControllerMembers(ctx context.Context, controllerDeviceID int64) ([]ListControllerMembersRow, error)
+	ListControllerMembershipsByUser(ctx context.Context, userID int64) ([]ListControllerMembershipsByUserRow, error)
+	// Everyone who follows a sensor live: its owner and the members.
+	ListDeviceAudienceByUID(ctx context.Context, deviceUid string) ([]int64, error)
 	ListDeviceGroupsByUser(ctx context.Context, userID int64) ([]DeviceGroup, error)
 	ListDeviceSensorHistory(ctx context.Context, arg ListDeviceSensorHistoryParams) ([]DeviceSensorHistory, error)
 	ListDeviceUuidsByIDs(ctx context.Context, ids []int64) ([]ListDeviceUuidsByIDsRow, error)
@@ -144,14 +167,18 @@ type Querier interface {
 	ListDevicesByUserID(ctx context.Context, arg ListDevicesByUserIDParams) ([]Device, error)
 	ListDevicesForAlerts(ctx context.Context) ([]ListDevicesForAlertsRow, error)
 	// Only schedules whose author is still an active user AND still owns the
-	// device. A schedule left behind by a previous owner (or by a banned or
-	// deleted account) must never water someone else's garden.
+	// device or operates it as a member. A schedule left behind by a previous
+	// owner, a removed member (or by a banned or deleted account) must never
+	// water someone else's garden.
 	ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error)
 	ListFaqs(ctx context.Context, arg ListFaqsParams) ([]Faq, error)
 	ListFirmwareReleases(ctx context.Context, arg ListFirmwareReleasesParams) ([]FirmwareRelease, error)
 	ListFlowRatesForDevices(ctx context.Context, deviceIds []int64) ([]ListFlowRatesForDevicesRow, error)
 	ListHelpContents(ctx context.Context, arg ListHelpContentsParams) ([]HelpContent, error)
 	ListHelpContentsByCategory(ctx context.Context, arg ListHelpContentsByCategoryParams) ([]HelpContent, error)
+	// The user's own irrigations, plus those on a shared property that were
+	// started by its owner or one of its members (not by a previous owner of
+	// a sensor that changed hands).
 	ListIrrigationAction(ctx context.Context, arg ListIrrigationActionParams) ([]IrrigationAction, error)
 	ListIrrigationCommands(ctx context.Context, arg ListIrrigationCommandsParams) ([]IrrigationCommand, error)
 	ListIrrigationPreferences(ctx context.Context, arg ListIrrigationPreferencesParams) ([]IrrigationPreference, error)
@@ -159,6 +186,7 @@ type Querier interface {
 	ListLegalDocuments(ctx context.Context, arg ListLegalDocumentsParams) ([]LegalDocument, error)
 	ListNotificationPreferencesByUser(ctx context.Context, userID int64) ([]NotificationPreference, error)
 	ListNotificationsByUser(ctx context.Context, arg ListNotificationsByUserParams) ([]Notification, error)
+	ListOpenControllerInvites(ctx context.Context, controllerDeviceID int64) ([]ControllerInvite, error)
 	ListOwnedControllersNotNotified(ctx context.Context, version string) ([]ControllerDevice, error)
 	ListPushTokensByUser(ctx context.Context, userID int64) ([]PushToken, error)
 	ListSupportConversations(ctx context.Context, arg ListSupportConversationsParams) ([]ListSupportConversationsRow, error)
@@ -168,6 +196,7 @@ type Querier interface {
 	ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error)
 	MarkAllNotificationsRead(ctx context.Context, userID int64) error
 	MarkControllerDeviceConfigurationAttempt(ctx context.Context, arg MarkControllerDeviceConfigurationAttemptParams) (ControllerDeviceConfigurationCommand, error)
+	MarkControllerInviteAccepted(ctx context.Context, arg MarkControllerInviteAcceptedParams) error
 	MarkControllerUpdateNotified(ctx context.Context, arg MarkControllerUpdateNotifiedParams) error
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkPasswordResetTokenUsed(ctx context.Context, id int64) error
@@ -184,11 +213,14 @@ type Querier interface {
 	SetEmailVerificationToken(ctx context.Context, arg SetEmailVerificationTokenParams) (User, error)
 	SetIrrigationPreferenceDrySince(ctx context.Context, arg SetIrrigationPreferenceDrySinceParams) error
 	SetIrrigationScheduleGroup(ctx context.Context, arg SetIrrigationScheduleGroupParams) error
+	SetWhatsappEnabled(ctx context.Context, arg SetWhatsappEnabledParams) (WhatsappContact, error)
 	// The row stays (history, support tickets and audit point to it), but
 	// nothing personal is kept: the email and username are freed so the person
 	// can sign up again, and the password can no longer match anything.
 	SoftDeleteUser(ctx context.Context, argUuid uuid.UUID) (User, error)
 	StartControllerOta(ctx context.Context, arg StartControllerOtaParams) (ControllerDevice, error)
+	// A new number (or a new code for the same one) must be proven again.
+	StartWhatsappVerification(ctx context.Context, arg StartWhatsappVerificationParams) (WhatsappContact, error)
 	UnbanUser(ctx context.Context, argUuid uuid.UUID) (User, error)
 	UnlinkControllerDeviceFromUser(ctx context.Context, arg UnlinkControllerDeviceFromUserParams) (ControllerDevice, error)
 	UnlinkDeviceFromControllerDevice(ctx context.Context, arg UnlinkDeviceFromControllerDeviceParams) (Device, error)
@@ -200,6 +232,7 @@ type Querier interface {
 	UpdateControllerDeviceRegistration(ctx context.Context, arg UpdateControllerDeviceRegistrationParams) (ControllerDevice, error)
 	UpdateControllerDeviceState(ctx context.Context, arg UpdateControllerDeviceStateParams) (ControllerDevice, error)
 	UpdateControllerDeviceTelemetryByUID(ctx context.Context, arg UpdateControllerDeviceTelemetryByUIDParams) (ControllerDevice, error)
+	UpdateControllerMemberRole(ctx context.Context, arg UpdateControllerMemberRoleParams) (ControllerMember, error)
 	UpdateControllerOtaStatus(ctx context.Context, arg UpdateControllerOtaStatusParams) (ControllerDevice, error)
 	UpdateDeviceAlertMarks(ctx context.Context, arg UpdateDeviceAlertMarksParams) error
 	UpdateDeviceGroupName(ctx context.Context, arg UpdateDeviceGroupNameParams) (DeviceGroup, error)
@@ -221,6 +254,7 @@ type Querier interface {
 	UpdateUserName(ctx context.Context, arg UpdateUserNameParams) (User, error)
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) (User, error)
 	UpdateUserProfileImage(ctx context.Context, arg UpdateUserProfileImageParams) (User, error)
+	UpsertControllerMember(ctx context.Context, arg UpsertControllerMemberParams) (ControllerMember, error)
 	// Only replaces a credential of the same kind: a sensor's broker account can
 	// never be overwritten through the controller flow, nor the reverse.
 	UpsertMqttDeviceCredential(ctx context.Context, arg UpsertMqttDeviceCredentialParams) (MqttDeviceCredential, error)

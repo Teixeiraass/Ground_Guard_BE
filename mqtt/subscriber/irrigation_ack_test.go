@@ -138,7 +138,6 @@ func TestHandleStateClosesIrrigationWhenDeviceStopped(t *testing.T) {
 			require.Positive(t, arg.MinAgeSeconds, "a just-started irrigation must not be closed by an older state")
 			return []db.IrrigationAction{{ID: 1, FinishedAt: sql.NullTime{Time: time.Now(), Valid: true}}}, nil
 		})
-	store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), ackDeviceUID).Return(sql.NullInt64{}, nil)
 
 	require.NoError(t, sub.HandleState(context.Background(), stateTopic(), []byte(`{"is_online":true,"is_irrigating":false}`)))
 }
@@ -151,7 +150,6 @@ func TestHandleStateKeepsIrrigationWhenDeviceGoesOffline(t *testing.T) {
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), ackDeviceUID).Return(db.ControllerDevice{}, sql.ErrNoRows)
 	store.EXPECT().UpdateDeviceState(gomock.Any(), gomock.Any()).Return(db.Device{ID: 7}, nil)
 	store.EXPECT().FinishActiveIrrigationActionByDevice(gomock.Any(), gomock.Any()).Times(0)
-	store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), ackDeviceUID).Return(sql.NullInt64{}, nil)
 
 	require.NoError(t, sub.HandleState(context.Background(), stateTopic(), []byte(`{"online":false}`)))
 }
@@ -163,7 +161,6 @@ func TestHandleStateKeepsIrrigationWhileIrrigating(t *testing.T) {
 	store.EXPECT().GetControllerDeviceByUID(gomock.Any(), ackDeviceUID).Return(db.ControllerDevice{}, sql.ErrNoRows)
 	store.EXPECT().UpdateDeviceState(gomock.Any(), gomock.Any()).Return(db.Device{ID: 7}, nil)
 	store.EXPECT().FinishActiveIrrigationActionByDevice(gomock.Any(), gomock.Any()).Times(0)
-	store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), ackDeviceUID).Return(sql.NullInt64{}, nil)
 
 	require.NoError(t, sub.HandleState(context.Background(), stateTopic(), []byte(`{"is_online":true,"is_irrigating":true}`)))
 }

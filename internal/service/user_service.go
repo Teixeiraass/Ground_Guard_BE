@@ -409,6 +409,13 @@ func (s *userService) DeleteAccount(ctx context.Context, userUUID uuid.UUID, pas
 				return err
 			}
 		}
+		// Properties shared with the user stay with their owners.
+		if err := q.DeleteMembershipsForUser(ctx, user.ID); err != nil {
+			return err
+		}
+		if err := q.DeleteWhatsappContact(ctx, user.ID); err != nil {
+			return err
+		}
 		if err := q.DeletePushTokensForUser(ctx, user.ID); err != nil {
 			return err
 		}

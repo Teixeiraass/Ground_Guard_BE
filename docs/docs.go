@@ -1075,6 +1075,357 @@ const docTemplate = `{
                 }
             }
         },
+        "/controller-devices/{uuid}/invites": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Listar convites abertos",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dto.ControllerInviteResponse"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Convidar para a propriedade",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Papel",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.CreateControllerInviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ControllerInviteResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/controller-devices/{uuid}/invites/{invite_uuid}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Cancelar convite",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "UUID do convite",
+                        "name": "invite_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/controller-devices/{uuid}/members": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Listar membros",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/dto.ControllerMemberResponse"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/controller-devices/{uuid}/members/{user_uuid}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Alterar papel do membro",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "UUID do membro",
+                        "name": "user_uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Papel",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpdateControllerMemberRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Remover membro",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "UUID do membro",
+                        "name": "user_uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/controller-devices/{uuid}/membership": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Sair da propriedade",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da controladora",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/controller-invites/accept": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "controller-members"
+                ],
+                "summary": "Entrar em uma propriedade com código",
+                "parameters": [
+                    {
+                        "description": "Código",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.AcceptControllerInviteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.ControllerDeviceResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/crop_profiles": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Culturas, fases e tipos de solo para sugerir as preferências de irrigação.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "irrigation"
+                ],
+                "summary": "Perfis de cultura",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.cropProfilesResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/crop_profiles/suggestion": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Valores sugeridos de umidade, espera, duração e máximo por dia para uma cultura, fase e solo.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "irrigation"
+                ],
+                "summary": "Sugestão de irrigação por cultura",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cultura",
+                        "name": "crop",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Fase",
+                        "name": "phase",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tipo de solo",
+                        "name": "soil",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/crops.Suggestion"
+                        }
+                    },
+                    "400": {
+                        "description": "Combinação desconhecida",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/device-groups": {
             "get": {
                 "security": [
@@ -3411,6 +3762,66 @@ const docTemplate = `{
                 }
             }
         },
+        "/irrigation_preference/{uuid}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Altera só os campos enviados da preferência de irrigação de um sensor do usuário.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Irrigation Preferences"
+                ],
+                "summary": "Atualizar preferência de irrigação",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID da preferência",
+                        "name": "uuid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Campos a alterar",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.UpdateIrrigationPreferenceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.IrrigationPreferenceResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
         "/legal-document/{uuid}": {
             "get": {
                 "description": "Retorna os detalhes de um documento legal específico baseado no seu UUID",
@@ -3610,6 +4021,135 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/notification-channels/whatsapp": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Estado dos alertas por WhatsApp",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.WhatsappStatusResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Cadastrar número de WhatsApp",
+                "parameters": [
+                    {
+                        "description": "Número",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.StartWhatsappVerificationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/dto.WhatsappStatusResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Remover número de WhatsApp",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Ligar/desligar alertas por WhatsApp",
+                "parameters": [
+                    {
+                        "description": "Ligado",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.SetWhatsappEnabledRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.WhatsappStatusResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification-channels/whatsapp/verify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Confirmar número de WhatsApp",
+                "parameters": [
+                    {
+                        "description": "Código",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/dto.ConfirmWhatsappRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dto.WhatsappStatusResponse"
                         }
                     }
                 }
@@ -5138,6 +5678,121 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "crops.Crop": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/crops.Phase"
+                    }
+                }
+            }
+        },
+        "crops.Phase": {
+            "type": "object",
+            "properties": {
+                "dry_time_minutes": {
+                    "description": "How long the soil must stay below the target before watering.",
+                    "type": "integer"
+                },
+                "irrigation_duration_seconds": {
+                    "description": "One run, on medium soil.",
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "max_irrigations_per_day": {
+                    "type": "integer"
+                },
+                "moisture_threshold": {
+                    "description": "Target moisture: irrigate below this.",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                }
+            }
+        },
+        "crops.Soil": {
+            "type": "object",
+            "properties": {
+                "dry_time_factor": {
+                    "description": "Multiplies the wait time.",
+                    "type": "number"
+                },
+                "duration_factor": {
+                    "description": "Multiplies the run length.",
+                    "type": "number"
+                },
+                "extra_runs_per_day": {
+                    "description": "Added to the maximum runs per day.",
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "threshold_offset": {
+                    "description": "Added to the phase's target.",
+                    "type": "integer"
+                }
+            }
+        },
+        "crops.Suggestion": {
+            "type": "object",
+            "properties": {
+                "crop": {
+                    "type": "string"
+                },
+                "dry_time_minutes": {
+                    "type": "integer"
+                },
+                "irrigation_duration_seconds": {
+                    "type": "integer"
+                },
+                "max_irrigations_per_day": {
+                    "type": "integer"
+                },
+                "moisture_threshold": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "soil": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.AcceptControllerInviteRequest": {
+            "type": "object",
+            "required": [
+                "code"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "minLength": 8
+                }
+            }
+        },
         "dto.AdminUserResponse": {
             "type": "object",
             "properties": {
@@ -5219,8 +5874,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "new_password": {
-                    "type": "string",
-                    "minLength": 6
+                    "type": "string"
                 }
             }
         },
@@ -5232,13 +5886,23 @@ const docTemplate = `{
             ],
             "properties": {
                 "new_password": {
-                    "type": "string",
-                    "minLength": 6
+                    "type": "string"
                 },
                 "token": {
                     "type": "string"
                 },
                 "turnstile_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.ConfirmWhatsappRequest": {
+            "type": "object",
+            "required": [
+                "code"
+            ],
+            "properties": {
+                "code": {
                     "type": "string"
                 }
             }
@@ -5282,6 +5946,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role is the caller's: OWNER, OPERATOR or VIEWER.",
                     "type": "string"
                 },
                 "uuid": {
@@ -5328,6 +5996,62 @@ const docTemplate = `{
                 },
                 "update_available": {
                     "type": "boolean"
+                }
+            }
+        },
+        "dto.ControllerInviteResponse": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Code is only returned when the invite is created.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "uuid": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.ControllerMemberResponse": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "user_uuid": {
+                    "type": "string"
+                }
+            }
+        },
+        "dto.CreateControllerInviteRequest": {
+            "type": "object",
+            "required": [
+                "role"
+            ],
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "OPERATOR",
+                        "VIEWER"
+                    ]
                 }
             }
         },
@@ -5428,7 +6152,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "duration": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 21600,
+                    "minimum": 1
                 }
             }
         },
@@ -5453,6 +6179,14 @@ const docTemplate = `{
                 "moisture_threshold"
             ],
             "properties": {
+                "crop": {
+                    "type": "string",
+                    "maxLength": 40
+                },
+                "crop_phase": {
+                    "type": "string",
+                    "maxLength": 40
+                },
                 "device_uuid": {
                     "type": "string"
                 },
@@ -5463,6 +6197,17 @@ const docTemplate = `{
                 },
                 "end_hour": {
                     "type": "string"
+                },
+                "flow_rate_lpm": {
+                    "description": "Flow of the zone's valve in litres per minute, used to estimate water use.",
+                    "type": "number",
+                    "maximum": 1000
+                },
+                "irrigation_duration_seconds": {
+                    "description": "Optional: the table default (60 s) applies when it is left out.",
+                    "type": "integer",
+                    "maximum": 86400,
+                    "minimum": 1
                 },
                 "irrigation_mode": {
                     "type": "string",
@@ -5480,6 +6225,14 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 100,
                     "minimum": 1
+                },
+                "skip_when_rain": {
+                    "description": "Automatic mode skips a run when rain is forecast. Default true.",
+                    "type": "boolean"
+                },
+                "soil_type": {
+                    "type": "string",
+                    "maxLength": 40
                 },
                 "start_hour": {
                     "type": "string"
@@ -5546,8 +6299,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
-                    "type": "string",
-                    "minLength": 6
+                    "type": "string"
                 },
                 "username": {
                     "type": "string"
@@ -5673,6 +6425,9 @@ const docTemplate = `{
         "dto.DeviceResponse": {
             "type": "object",
             "properties": {
+                "battery_level": {
+                    "type": "integer"
+                },
                 "controllerDeviceId": {
                     "type": "integer"
                 },
@@ -5891,8 +6646,21 @@ const docTemplate = `{
         "dto.IrrigationPreferenceResponse": {
             "type": "object",
             "properties": {
+                "auto_runs_today": {
+                    "type": "integer"
+                },
+                "crop": {
+                    "type": "string"
+                },
+                "crop_phase": {
+                    "type": "string"
+                },
                 "device_id": {
                     "type": "integer"
+                },
+                "dry_since": {
+                    "description": "Automatic mode state, for the app to explain what it is doing.",
+                    "type": "string"
                 },
                 "dry_time_minutes": {
                     "type": "integer"
@@ -5903,10 +6671,17 @@ const docTemplate = `{
                 "end_hour": {
                     "type": "string"
                 },
+                "flow_rate_lpm": {
+                    "description": "Litres per minute; absent when the user hasn't set it.",
+                    "type": "number"
+                },
                 "irrigation_duration_seconds": {
                     "type": "integer"
                 },
                 "irrigation_mode": {
+                    "type": "string"
+                },
+                "last_auto_run_at": {
                     "type": "string"
                 },
                 "max_irrigations_per_day": {
@@ -5914,6 +6689,12 @@ const docTemplate = `{
                 },
                 "moisture_threshold": {
                     "type": "integer"
+                },
+                "skip_when_rain": {
+                    "type": "boolean"
+                },
+                "soil_type": {
+                    "type": "string"
                 },
                 "start_hour": {
                     "type": "string"
@@ -5934,6 +6715,9 @@ const docTemplate = `{
                 },
                 "device_id": {
                     "type": "integer"
+                },
+                "device_uuid": {
+                    "type": "string"
                 },
                 "duration_seconds": {
                     "type": "integer"
@@ -6008,8 +6792,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
-                    "type": "string",
-                    "minLength": 6
+                    "type": "string"
                 },
                 "platform": {
                     "type": "string",
@@ -6265,6 +7048,17 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.SetWhatsappEnabledRequest": {
+            "type": "object",
+            "required": [
+                "enabled"
+            ],
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                }
+            }
+        },
         "dto.SoilHealthResponse": {
             "type": "object",
             "properties": {
@@ -6314,6 +7108,19 @@ const docTemplate = `{
                 },
                 "wet": {
                     "type": "integer"
+                }
+            }
+        },
+        "dto.StartWhatsappVerificationRequest": {
+            "type": "object",
+            "required": [
+                "phone"
+            ],
+            "properties": {
+                "phone": {
+                    "type": "string",
+                    "maxLength": 25,
+                    "minLength": 8
                 }
             }
         },
@@ -6435,6 +7242,21 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.UpdateControllerMemberRequest": {
+            "type": "object",
+            "required": [
+                "role"
+            ],
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "OPERATOR",
+                        "VIEWER"
+                    ]
+                }
+            }
+        },
         "dto.UpdateDeviceGroupNameRequest": {
             "type": "object",
             "required": [
@@ -6463,6 +7285,66 @@ const docTemplate = `{
                     "type": "number",
                     "maximum": 180,
                     "minimum": -180
+                }
+            }
+        },
+        "dto.UpdateIrrigationPreferenceRequest": {
+            "type": "object",
+            "properties": {
+                "crop": {
+                    "type": "string",
+                    "maxLength": 40
+                },
+                "crop_phase": {
+                    "type": "string",
+                    "maxLength": 40
+                },
+                "dry_time_minutes": {
+                    "type": "integer",
+                    "maximum": 10080,
+                    "minimum": 1
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "end_hour": {
+                    "type": "string"
+                },
+                "flow_rate_lpm": {
+                    "type": "number",
+                    "maximum": 1000
+                },
+                "irrigation_duration_seconds": {
+                    "type": "integer",
+                    "maximum": 86400,
+                    "minimum": 1
+                },
+                "irrigation_mode": {
+                    "type": "string",
+                    "enum": [
+                        "INTELIGENTE",
+                        "MANUAL"
+                    ]
+                },
+                "max_irrigations_per_day": {
+                    "type": "integer",
+                    "maximum": 48,
+                    "minimum": 1
+                },
+                "moisture_threshold": {
+                    "type": "integer",
+                    "maximum": 100,
+                    "minimum": 1
+                },
+                "skip_when_rain": {
+                    "type": "boolean"
+                },
+                "soil_type": {
+                    "type": "string",
+                    "maxLength": 40
+                },
+                "start_hour": {
+                    "type": "string"
                 }
             }
         },
@@ -6591,6 +7473,9 @@ const docTemplate = `{
         "dto.WaterConsumptionPoint": {
             "type": "object",
             "properties": {
+                "duration_seconds": {
+                    "type": "integer"
+                },
                 "label": {
                     "type": "string"
                 },
@@ -6614,6 +7499,10 @@ const docTemplate = `{
                 "current_total_ml": {
                     "type": "integer"
                 },
+                "current_total_seconds": {
+                    "description": "Time irrigated, known for every zone even without a flow rate.",
+                    "type": "integer"
+                },
                 "difference_ml": {
                     "type": "integer"
                 },
@@ -6628,6 +7517,51 @@ const docTemplate = `{
                 },
                 "previous_total_ml": {
                     "type": "integer"
+                },
+                "previous_total_seconds": {
+                    "type": "integer"
+                },
+                "volume_complete": {
+                    "description": "False when some irrigation in the period has neither a measured\nvolume nor a flow rate set for its zone: the total is then too low.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "dto.WhatsappStatusResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Available is false while the server has no WhatsApp provider: the app\nhides the channel.",
+                    "type": "boolean"
+                },
+                "code_pending": {
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "verified": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handler.cropProfilesResponse": {
+            "type": "object",
+            "properties": {
+                "crops": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/crops.Crop"
+                    }
+                },
+                "soils": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/crops.Soil"
+                    }
                 }
             }
         }

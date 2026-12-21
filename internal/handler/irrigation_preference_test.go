@@ -48,7 +48,7 @@ func TestUpdateIrrigationPreferenceAPI(t *testing.T) {
 		store := preferenceStore(t)
 		store.EXPECT().GetIrrigationPreference(gomock.Any(), preference.Uuid).Return(preference, nil)
 		store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
-		store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+		store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 		store.EXPECT().UpdateIrrigationPreference(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(_ any, arg db.UpdateIrrigationPreferenceParams) (db.IrrigationPreference, error) {
 				require.Equal(t, sql.NullInt32{Int32: 45, Valid: true}, arg.MoistureThreshold)
@@ -74,7 +74,7 @@ func TestUpdateIrrigationPreferenceAPI(t *testing.T) {
 		store := preferenceStore(t)
 		store.EXPECT().GetIrrigationPreference(gomock.Any(), preference.Uuid).Return(preference, nil)
 		store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
-		store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: 99, Valid: true}, nil)
+		store.EXPECT().GetDeviceAccessRole(gomock.Any(), gomock.Any()).Return("", sql.ErrNoRows)
 		store.EXPECT().UpdateIrrigationPreference(gomock.Any(), gomock.Any()).Times(0)
 
 		recorder := preferenceRequest(t, newTestServer(t, store), http.MethodPut, path, gin.H{"moisture_threshold": 45}, userID)
@@ -111,7 +111,7 @@ func TestCreateIrrigationPreferenceAPI(t *testing.T) {
 	stubOwner := func(store *mockdb.MockStore) {
 		store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
 		store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
-		store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+		store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 	}
 
 	t.Run("without a duration the default is stored", func(t *testing.T) {

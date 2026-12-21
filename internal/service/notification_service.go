@@ -8,6 +8,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/internal/dto"
 	"github.com/Teixeiraass/ground_guard_be/push"
 	"github.com/Teixeiraass/ground_guard_be/websocket"
+	"github.com/Teixeiraass/ground_guard_be/whatsapp"
 	"github.com/google/uuid"
 )
 
@@ -54,10 +55,24 @@ type notificationService struct {
 	store      db.Store
 	hub        *websocket.Hub
 	pushSender push.Sender
+	whatsapp   whatsapp.Sender
 }
 
-func NewNotificationService(store db.Store, hub *websocket.Hub, pushSender push.Sender) NotificationService {
-	return &notificationService{store: store, hub: hub, pushSender: pushSender}
+// NotificationOption configures optional delivery channels.
+type NotificationOption func(*notificationService)
+
+// WithWhatsapp also sends critical alerts to the user's confirmed WhatsApp
+// number.
+func WithWhatsapp(sender whatsapp.Sender) NotificationOption {
+	return func(s *notificationService) { s.whatsapp = sender }
+}
+
+func NewNotificationService(store db.Store, hub *websocket.Hub, pushSender push.Sender, opts ...NotificationOption) NotificationService {
+	s := &notificationService{store: store, hub: hub, pushSender: pushSender, whatsapp: whatsapp.NewNoop()}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *notificationService) CreateAndDeliver(ctx context.Context, userID int64, notifType, title, body string) error {
@@ -92,6 +107,8 @@ func (s *notificationService) CreateAndDeliver(ctx context.Context, userID int64
 		"title":             notification.Title,
 		"body":              notification.Body,
 	})
+
+	sendWhatsappAlert(ctx, s.store, s.whatsapp, userID, notifType, title, body)
 
 	return s.sendPush(ctx, userID, title, body)
 }

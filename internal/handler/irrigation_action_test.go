@@ -131,7 +131,7 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 					Return(action, nil)
 				deviceUUID := util.RandomUuid()
 				store.EXPECT().GetDeviceByID(gomock.Any(), action.DeviceID).Return(db.Device{ID: action.DeviceID, Uuid: deviceUUID}, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: deviceUUID, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				mqttClient.EXPECT().TopicPrefix().Times(0)
 			},
 			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
@@ -163,7 +163,7 @@ func TestGetIrrigationHistoryAPI(t *testing.T) {
 			store.EXPECT().GetIrrigationAction(gomock.Any(), gomock.Eq(action.Uuid)).Return(action, nil)
 			deviceUUID := util.RandomUuid()
 			store.EXPECT().GetDeviceByID(gomock.Any(), action.DeviceID).Return(db.Device{ID: action.DeviceID, Uuid: deviceUUID}, nil)
-			store.EXPECT().GetDeviceUserID(gomock.Any(), deviceUUID).Return(sql.NullInt64{Int64: user.ID + 1, Valid: true}, nil)
+			store.EXPECT().GetDeviceAccessRole(gomock.Any(), gomock.Any()).Return("", sql.ErrNoRows)
 		},
 		checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
 			require.Equal(t, http.StatusNotFound, recorder.Code)
@@ -242,7 +242,7 @@ func TestGetWaterConsumptionAPI(t *testing.T) {
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 	store.EXPECT().
 		ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).
 		Return(storeExpectation, nil)
@@ -311,7 +311,7 @@ func TestGetStatisticsAPI(t *testing.T) {
 	store.EXPECT().GetSession(gomock.Any(), gomock.Any()).AnyTimes().Return(db.Session{}, nil)
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil).Times(2)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil).Times(2)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil).Times(2)
 	store.EXPECT().ListIrrigationAction(gomock.Any(), gomock.Eq(db.ListIrrigationActionParams{UserID: user.ID, Limit: 100, Offset: 0})).Return([]db.IrrigationAction{historyAction, consumptionAction}, nil).Times(2)
 	store.EXPECT().ListDevicesByUserID(gomock.Any(), gomock.Any()).Return([]db.Device{device}, nil)
 	store.EXPECT().ListFlowRatesForDevices(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
@@ -373,7 +373,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 					GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).
 					Times(1).
 					Return(device, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 
 				store.EXPECT().
 					ExistsPendingIrrigationCommand(gomock.Any(), device.ID).
@@ -475,7 +475,30 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			},
 			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Times(1).Return(device, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID + 1, Valid: true}}).Return("", sql.ErrNoRows)
+				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
+				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
+			},
+			checkResponse: func(t *testing.T, recorder *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusForbidden, recorder.Code)
+			},
+		},
+		{
+			// A viewer of a shared property watches but can't irrigate.
+			name: "ViewerForbidden",
+			body: gin.H{
+				"device_id": "" + device.Uuid.String(),
+				"action":    "START",
+			},
+			setupAuth: func(t *testing.T, request *http.Request, tokenMaker token.Maker) {
+				viewer, _ := randomUser(t)
+				viewer.ID = user.ID + 2
+				viewer.Uuid = util.RandomUuid()
+				middleware.AddAuthorization(t, request, tokenMaker, middleware.AuthorizationTypeBearer, viewer.Username, viewer.ID, viewer.Uuid, time.Minute)
+			},
+			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
+				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Times(1).Return(device, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID + 2, Valid: true}}).Return("VIEWER", nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
 				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -496,7 +519,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				offlineDevice := device
 				offlineDevice.Status = "inativo"
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Times(1).Return(offlineDevice, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
 				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -520,7 +543,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				offlineDevice := device
 				offlineDevice.IsOnline = false
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(offlineDevice, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).Times(0)
 				mqttClient.EXPECT().Publish(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -542,7 +565,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			},
 			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Any()).
@@ -566,7 +589,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 			},
 			buildStubs: func(store *mockdb.MockStore, mqttClient *mockmqtt.MockClient) {
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(device, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Eq(db.CreateIrrigationCommandParams{
@@ -597,7 +620,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				irrigating := device
 				irrigating.IsIrrigating = true
 				store.EXPECT().GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).Return(irrigating, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 				store.EXPECT().ExistsPendingIrrigationCommand(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().ExistsActiveIrrigationAction(gomock.Any(), device.ID).Return(false, nil)
 				store.EXPECT().CreateIrrigationCommand(gomock.Any(), gomock.Eq(db.CreateIrrigationCommandParams{
@@ -626,7 +649,7 @@ func TestCreateIrrigationCommandAPI(t *testing.T) {
 				store.EXPECT().
 					GetDevice(gomock.Any(), gomock.Eq(device.Uuid)).
 					Return(device, nil)
-				store.EXPECT().GetDeviceUserID(gomock.Any(), gomock.Eq(device.Uuid)).Return(sql.NullInt64{Int64: user.ID, Valid: true}, nil)
+				store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: user.ID, Valid: true}}).Return("OWNER", nil)
 
 				store.EXPECT().
 					ExistsPendingIrrigationCommand(gomock.Any(), device.ID).

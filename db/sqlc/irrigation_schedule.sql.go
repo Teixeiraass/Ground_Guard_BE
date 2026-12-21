@@ -156,13 +156,17 @@ SELECT s.id, s.uuid, s.device_id, s.user_id, s.name, s.enabled, s.start_time, s.
 FROM irrigation_schedules s
 JOIN users u ON u.id = s.user_id AND u.status = 'ACTIVE'
 JOIN devices d ON d.id = s.device_id
-JOIN controller_devices c ON c.id = d.controller_device_id AND c.user_id = s.user_id
+JOIN controller_devices c ON c.id = d.controller_device_id
 WHERE s.enabled = true
+  AND (c.user_id = s.user_id
+       OR EXISTS (SELECT 1 FROM controller_members m
+                  WHERE m.controller_device_id = c.id AND m.user_id = s.user_id AND m.role = 'OPERATOR'))
 `
 
 // Only schedules whose author is still an active user AND still owns the
-// device. A schedule left behind by a previous owner (or by a banned or
-// deleted account) must never water someone else's garden.
+// device or operates it as a member. A schedule left behind by a previous
+// owner, a removed member (or by a banned or deleted account) must never
+// water someone else's garden.
 func (q *Queries) ListEnabledIrrigationSchedules(ctx context.Context) ([]IrrigationSchedule, error) {
 	rows, err := q.db.QueryContext(ctx, listEnabledIrrigationSchedules)
 	if err != nil {

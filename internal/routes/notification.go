@@ -10,6 +10,11 @@ type NotificationHandler interface {
 	UpdateNotificationPreference(c *gin.Context)
 	RegisterPushToken(c *gin.Context)
 	DeletePushToken(c *gin.Context)
+	GetWhatsappChannel(c *gin.Context)
+	StartWhatsappVerification(c *gin.Context)
+	ConfirmWhatsapp(c *gin.Context)
+	SetWhatsappEnabled(c *gin.Context)
+	RemoveWhatsapp(c *gin.Context)
 }
 
 func registerNotificationRoutes(authRoutes gin.IRoutes, h NotificationHandler) {
@@ -20,4 +25,11 @@ func registerNotificationRoutes(authRoutes gin.IRoutes, h NotificationHandler) {
 	authRoutes.PUT("/notification-preferences/:type", h.UpdateNotificationPreference)
 	authRoutes.POST("/push-tokens", h.RegisterPushToken)
 	authRoutes.DELETE("/push-tokens/:token", h.DeletePushToken)
+
+	// Critical alerts on WhatsApp, once the number is confirmed.
+	authRoutes.GET("/notification-channels/whatsapp", h.GetWhatsappChannel)
+	authRoutes.PUT("/notification-channels/whatsapp", rl.whatsappCode, h.StartWhatsappVerification)
+	authRoutes.POST("/notification-channels/whatsapp/verify", rl.whatsappVerify, h.ConfirmWhatsapp)
+	authRoutes.PATCH("/notification-channels/whatsapp", h.SetWhatsappEnabled)
+	authRoutes.DELETE("/notification-channels/whatsapp", h.RemoveWhatsapp)
 }

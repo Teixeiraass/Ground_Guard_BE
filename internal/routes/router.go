@@ -27,7 +27,8 @@ type limits struct {
 	resetRequest, resetConfirm       gin.HandlerFunc
 	verifyEmail, verifyResend        gin.HandlerFunc
 	deviceRegister, firmwareDownload gin.HandlerFunc
-	supportSend                      gin.HandlerFunc
+	supportSend, inviteAccept        gin.HandlerFunc
+	whatsappCode, whatsappVerify     gin.HandlerFunc
 }
 
 func newLimits(enabled bool) limits {
@@ -49,6 +50,11 @@ func newLimits(enabled bool) limits {
 		deviceRegister:   middleware.LimitByIP("device-register", mk(2*time.Minute, 30)),
 		firmwareDownload: middleware.LimitByIP("firmware", mk(2*time.Minute, 30)),
 		supportSend:      middleware.LimitByUser("support-send", mk(6*time.Second, 10)),
+		// Guessing codes: 10 tries, then one a minute.
+		inviteAccept: middleware.LimitByUser("invite-accept", mk(time.Minute, 10)),
+		// Each code is a paid message: 3, then one every 10 minutes.
+		whatsappCode:   middleware.LimitByUser("whatsapp-code", mk(10*time.Minute, 3)),
+		whatsappVerify: middleware.LimitByUser("whatsapp-verify", mk(time.Minute, 10)),
 	}
 }
 

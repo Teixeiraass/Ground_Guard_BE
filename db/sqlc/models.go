@@ -52,6 +52,27 @@ type ControllerDeviceConfigurationCommand struct {
 	AcknowledgedAt     sql.NullTime   `json:"acknowledged_at"`
 }
 
+type ControllerInvite struct {
+	ID                 int64         `json:"id"`
+	Uuid               uuid.UUID     `json:"uuid"`
+	ControllerDeviceID int64         `json:"controller_device_id"`
+	InvitedBy          int64         `json:"invited_by"`
+	Role               string        `json:"role"`
+	CodeHash           string        `json:"code_hash"`
+	ExpiresAt          time.Time     `json:"expires_at"`
+	AcceptedBy         sql.NullInt64 `json:"accepted_by"`
+	AcceptedAt         sql.NullTime  `json:"accepted_at"`
+	CreatedAt          time.Time     `json:"created_at"`
+}
+
+type ControllerMember struct {
+	ID                 int64     `json:"id"`
+	ControllerDeviceID int64     `json:"controller_device_id"`
+	UserID             int64     `json:"user_id"`
+	Role               string    `json:"role"`
+	CreatedAt          time.Time `json:"created_at"`
+}
+
 type Device struct {
 	ID                   int64           `json:"id"`
 	Uuid                 uuid.UUID       `json:"uuid"`
@@ -374,4 +395,15 @@ type UserAcceptedTerm struct {
 	UserID          int64     `json:"user_id"`
 	LegalDocumentID int64     `json:"legal_document_id"`
 	AcceptedAt      time.Time `json:"accepted_at"`
+}
+
+type WhatsappContact struct {
+	UserID        int64          `json:"user_id"`
+	Phone         string         `json:"phone"`
+	Enabled       bool           `json:"enabled"`
+	VerifiedAt    sql.NullTime   `json:"verified_at"`
+	CodeHash      sql.NullString `json:"code_hash"`
+	CodeExpiresAt sql.NullTime   `json:"code_expires_at"`
+	CodeAttempts  int32          `json:"code_attempts"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }

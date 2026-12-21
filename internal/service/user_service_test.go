@@ -572,6 +572,8 @@ func TestDeleteAccountFailsWhenSessionsCannotBeRevoked(t *testing.T) {
 
 func expectNoDevicesToRelease(store *mockdb.MockStore, userID int64) {
 	store.EXPECT().ListControllerDeviceUuidsByUser(gomock.Any(), sql.NullInt64{Int64: userID, Valid: true}).Return(nil, nil)
+	store.EXPECT().DeleteMembershipsForUser(gomock.Any(), userID).Return(nil)
+	store.EXPECT().DeleteWhatsappContact(gomock.Any(), userID).Return(nil)
 	store.EXPECT().DeletePushTokensForUser(gomock.Any(), userID).Return(nil)
 	store.EXPECT().DeleteOAuthIdentitiesForUser(gomock.Any(), userID).Return(nil)
 }
@@ -599,8 +601,12 @@ func TestDeleteAccountReleasesControllers(t *testing.T) {
 	store.EXPECT().ExistsActiveIrrigationForController(gomock.Any(), ctrlID).Return(false, nil)
 	store.EXPECT().DeleteIrrigationSchedulesForController(gomock.Any(), ctrlID).Return(nil)
 	store.EXPECT().DeleteIrrigationPreferencesForController(gomock.Any(), ctrlID).Return(nil)
+	store.EXPECT().DeleteControllerInvitesForController(gomock.Any(), ctrlID.Int64).Return(nil)
+	store.EXPECT().DeleteControllerMembersForController(gomock.Any(), ctrlID.Int64).Return(nil)
 	store.EXPECT().DetachDevicesFromController(gomock.Any(), ctrlID).Return([]db.DetachDevicesFromControllerRow{sensor}, nil)
 	store.EXPECT().DeleteMqttDeviceCredential(gomock.Any(), gomock.Any()).Return(nil).Times(2)
+	store.EXPECT().DeleteMembershipsForUser(gomock.Any(), user.ID).Return(nil)
+	store.EXPECT().DeleteWhatsappContact(gomock.Any(), user.ID).Return(nil)
 	store.EXPECT().DeletePushTokensForUser(gomock.Any(), user.ID).Return(nil)
 	store.EXPECT().DeleteOAuthIdentitiesForUser(gomock.Any(), user.ID).Return(nil)
 	store.EXPECT().SoftDeleteUser(gomock.Any(), user.Uuid).Return(user, nil)

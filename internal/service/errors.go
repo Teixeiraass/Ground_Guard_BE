@@ -33,4 +33,18 @@ var (
 	ErrGroupHasNoDevices       = errors.New("group has no devices")
 	ErrUnknownNotificationType = errors.New("unknown notification type")
 	ErrMqttDisabled            = errors.New("mqtt client is disabled")
+
+	// Sharing a property.
+	ErrInviteNotFound      = errors.New("invite code is invalid, expired or already used")
+	ErrInviteOwnController = errors.New("you already own this controller")
+	ErrTooManyMembers      = errors.New("this controller already has the maximum number of members")
+	ErrTooManyInvites      = errors.New("this controller already has the maximum number of open invites")
+	ErrMemberNotFound      = errors.New("member not found")
+	ErrInvalidMemberRole   = errors.New("role must be OPERATOR or VIEWER")
+
+	// WhatsApp alerts.
+	ErrWhatsappUnavailable = errors.New("whatsapp alerts are not available")
+	ErrInvalidPhone        = errors.New("phone must be a full number with country code, e.g. +5511999998888")
+	ErrInvalidWhatsappCode = errors.New("the code is wrong or expired")
+	ErrWhatsappNotVerified = errors.New("confirm the number with the code first")
 )

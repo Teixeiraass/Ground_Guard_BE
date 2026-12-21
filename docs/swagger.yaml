@@ -1,5 +1,83 @@
 basePath: /api/v1
 definitions:
+  crops.Crop:
+    properties:
+      key:
+        type: string
+      name:
+        type: string
+      phases:
+        items:
+          $ref: '#/definitions/crops.Phase'
+        type: array
+    type: object
+  crops.Phase:
+    properties:
+      dry_time_minutes:
+        description: How long the soil must stay below the target before watering.
+        type: integer
+      irrigation_duration_seconds:
+        description: One run, on medium soil.
+        type: integer
+      key:
+        type: string
+      max_irrigations_per_day:
+        type: integer
+      moisture_threshold:
+        description: 'Target moisture: irrigate below this.'
+        type: integer
+      name:
+        type: string
+      notes:
+        type: string
+    type: object
+  crops.Soil:
+    properties:
+      dry_time_factor:
+        description: Multiplies the wait time.
+        type: number
+      duration_factor:
+        description: Multiplies the run length.
+        type: number
+      extra_runs_per_day:
+        description: Added to the maximum runs per day.
+        type: integer
+      key:
+        type: string
+      name:
+        type: string
+      threshold_offset:
+        description: Added to the phase's target.
+        type: integer
+    type: object
+  crops.Suggestion:
+    properties:
+      crop:
+        type: string
+      dry_time_minutes:
+        type: integer
+      irrigation_duration_seconds:
+        type: integer
+      max_irrigations_per_day:
+        type: integer
+      moisture_threshold:
+        type: integer
+      notes:
+        type: string
+      phase:
+        type: string
+      soil:
+        type: string
+    type: object
+  dto.AcceptControllerInviteRequest:
+    properties:
+      code:
+        maxLength: 20
+        minLength: 8
+        type: string
+    required:
+    - code
+    type: object
   dto.AdminUserResponse:
     properties:
       ban_reason:
@@ -56,7 +134,6 @@ definitions:
       current_password:
         type: string
       new_password:
-        minLength: 6
         type: string
     required:
     - current_password
@@ -65,7 +142,6 @@ definitions:
   dto.ConfirmPasswordResetRequest:
     properties:
       new_password:
-        minLength: 6
         type: string
       token:
         type: string
@@ -74,6 +150,13 @@ definitions:
     required:
     - new_password
     - token
+    type: object
+  dto.ConfirmWhatsappRequest:
+    properties:
+      code:
+        type: string
+    required:
+    - code
     type: object
   dto.ControllerDeviceConfigurationResponse:
     properties:
@@ -101,6 +184,9 @@ definitions:
       last_update:
         type: string
       name:
+        type: string
+      role:
+        description: 'Role is the caller''s: OWNER, OPERATOR or VIEWER.'
         type: string
       uuid:
         type: string
@@ -132,6 +218,43 @@ definitions:
         type: string
       update_available:
         type: boolean
+    type: object
+  dto.ControllerInviteResponse:
+    properties:
+      code:
+        description: Code is only returned when the invite is created.
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      role:
+        type: string
+      uuid:
+        type: string
+    type: object
+  dto.ControllerMemberResponse:
+    properties:
+      created_at:
+        type: string
+      email:
+        type: string
+      full_name:
+        type: string
+      role:
+        type: string
+      user_uuid:
+        type: string
+    type: object
+  dto.CreateControllerInviteRequest:
+    properties:
+      role:
+        enum:
+        - OPERATOR
+        - VIEWER
+        type: string
+    required:
+    - role
     type: object
   dto.CreateDeviceGroupRequest:
     properties:
@@ -203,6 +326,8 @@ definitions:
       device_id:
         type: string
       duration:
+        maximum: 21600
+        minimum: 1
         type: integer
     required:
     - action
@@ -217,6 +342,12 @@ definitions:
     type: object
   dto.CreateIrrigationPreferenceRequest:
     properties:
+      crop:
+        maxLength: 40
+        type: string
+      crop_phase:
+        maxLength: 40
+        type: string
       device_uuid:
         type: string
       dry_time_minutes:
@@ -225,6 +356,16 @@ definitions:
         type: integer
       end_hour:
         type: string
+      flow_rate_lpm:
+        description: Flow of the zone's valve in litres per minute, used to estimate
+          water use.
+        maximum: 1000
+        type: number
+      irrigation_duration_seconds:
+        description: 'Optional: the table default (60 s) applies when it is left out.'
+        maximum: 86400
+        minimum: 1
+        type: integer
       irrigation_mode:
         enum:
         - INTELIGENTE
@@ -238,6 +379,12 @@ definitions:
         maximum: 100
         minimum: 1
         type: integer
+      skip_when_rain:
+        description: Automatic mode skips a run when rain is forecast. Default true.
+        type: boolean
+      soil_type:
+        maxLength: 40
+        type: string
       start_hour:
         type: string
     required:
@@ -286,7 +433,6 @@ definitions:
       full_name:
         type: string
       password:
-        minLength: 6
         type: string
       username:
         type: string
@@ -374,6 +520,8 @@ definitions:
     type: object
   dto.DeviceResponse:
     properties:
+      battery_level:
+        type: integer
       controllerDeviceId:
         type: integer
       device_uid:
@@ -517,22 +665,40 @@ definitions:
     type: object
   dto.IrrigationPreferenceResponse:
     properties:
+      auto_runs_today:
+        type: integer
+      crop:
+        type: string
+      crop_phase:
+        type: string
       device_id:
         type: integer
+      dry_since:
+        description: Automatic mode state, for the app to explain what it is doing.
+        type: string
       dry_time_minutes:
         type: integer
       enabled:
         type: boolean
       end_hour:
         type: string
+      flow_rate_lpm:
+        description: Litres per minute; absent when the user hasn't set it.
+        type: number
       irrigation_duration_seconds:
         type: integer
       irrigation_mode:
+        type: string
+      last_auto_run_at:
         type: string
       max_irrigations_per_day:
         type: integer
       moisture_threshold:
         type: integer
+      skip_when_rain:
+        type: boolean
+      soil_type:
+        type: string
       start_hour:
         type: string
       uuid:
@@ -546,6 +712,8 @@ definitions:
         type: string
       device_id:
         type: integer
+      device_uuid:
+        type: string
       duration_seconds:
         type: integer
       enabled:
@@ -594,7 +762,6 @@ definitions:
       os_version:
         type: string
       password:
-        minLength: 6
         type: string
       platform:
         enum:
@@ -768,6 +935,13 @@ definitions:
     required:
     - enabled
     type: object
+  dto.SetWhatsappEnabledRequest:
+    properties:
+      enabled:
+        type: boolean
+    required:
+    - enabled
+    type: object
   dto.SoilHealthResponse:
     properties:
       avg_moisture:
@@ -801,6 +975,15 @@ definitions:
         type: integer
       wet:
         type: integer
+    type: object
+  dto.StartWhatsappVerificationRequest:
+    properties:
+      phone:
+        maxLength: 25
+        minLength: 8
+        type: string
+    required:
+    - phone
     type: object
   dto.StatisticsResponse:
     properties:
@@ -879,6 +1062,16 @@ definitions:
       video_url:
         type: string
     type: object
+  dto.UpdateControllerMemberRequest:
+    properties:
+      role:
+        enum:
+        - OPERATOR
+        - VIEWER
+        type: string
+    required:
+    - role
+    type: object
   dto.UpdateDeviceGroupNameRequest:
     properties:
       name:
@@ -900,6 +1093,50 @@ definitions:
     required:
     - latitude
     - longitude
+    type: object
+  dto.UpdateIrrigationPreferenceRequest:
+    properties:
+      crop:
+        maxLength: 40
+        type: string
+      crop_phase:
+        maxLength: 40
+        type: string
+      dry_time_minutes:
+        maximum: 10080
+        minimum: 1
+        type: integer
+      enabled:
+        type: boolean
+      end_hour:
+        type: string
+      flow_rate_lpm:
+        maximum: 1000
+        type: number
+      irrigation_duration_seconds:
+        maximum: 86400
+        minimum: 1
+        type: integer
+      irrigation_mode:
+        enum:
+        - INTELIGENTE
+        - MANUAL
+        type: string
+      max_irrigations_per_day:
+        maximum: 48
+        minimum: 1
+        type: integer
+      moisture_threshold:
+        maximum: 100
+        minimum: 1
+        type: integer
+      skip_when_rain:
+        type: boolean
+      soil_type:
+        maxLength: 40
+        type: string
+      start_hour:
+        type: string
     type: object
   dto.UpdateIrrigationScheduleRequest:
     properties:
@@ -985,6 +1222,8 @@ definitions:
     type: object
   dto.WaterConsumptionPoint:
     properties:
+      duration_seconds:
+        type: integer
       label:
         type: string
       water_volume_ml:
@@ -1000,6 +1239,9 @@ definitions:
         type: string
       current_total_ml:
         type: integer
+      current_total_seconds:
+        description: Time irrigated, known for every zone even without a flow rate.
+        type: integer
       difference_ml:
         type: integer
       period:
@@ -1010,6 +1252,40 @@ definitions:
         type: array
       previous_total_ml:
         type: integer
+      previous_total_seconds:
+        type: integer
+      volume_complete:
+        description: |-
+          False when some irrigation in the period has neither a measured
+          volume nor a flow rate set for its zone: the total is then too low.
+        type: boolean
+    type: object
+  dto.WhatsappStatusResponse:
+    properties:
+      available:
+        description: |-
+          Available is false while the server has no WhatsApp provider: the app
+          hides the channel.
+        type: boolean
+      code_pending:
+        type: boolean
+      enabled:
+        type: boolean
+      phone:
+        type: string
+      verified:
+        type: boolean
+    type: object
+  handler.cropProfilesResponse:
+    properties:
+      crops:
+        items:
+          $ref: '#/definitions/crops.Crop'
+        type: array
+      soils:
+        items:
+          $ref: '#/definitions/crops.Soil'
+        type: array
     type: object
 host: api-dev.ground-guard.com.br
 info:
@@ -1562,6 +1838,153 @@ paths:
       summary: Atualizar firmware da controladora agora
       tags:
       - firmware
+  /controller-devices/{uuid}/invites:
+    get:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dto.ControllerInviteResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Listar convites abertos
+      tags:
+      - controller-members
+    post:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: Papel
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.CreateControllerInviteRequest'
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/dto.ControllerInviteResponse'
+      security:
+      - BearerAuth: []
+      summary: Convidar para a propriedade
+      tags:
+      - controller-members
+  /controller-devices/{uuid}/invites/{invite_uuid}:
+    delete:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: UUID do convite
+        in: path
+        name: invite_uuid
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Cancelar convite
+      tags:
+      - controller-members
+  /controller-devices/{uuid}/members:
+    get:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/dto.ControllerMemberResponse'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Listar membros
+      tags:
+      - controller-members
+  /controller-devices/{uuid}/members/{user_uuid}:
+    delete:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: UUID do membro
+        in: path
+        name: user_uuid
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Remover membro
+      tags:
+      - controller-members
+    put:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: UUID do membro
+        in: path
+        name: user_uuid
+        required: true
+        type: string
+      - description: Papel
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateControllerMemberRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Alterar papel do membro
+      tags:
+      - controller-members
+  /controller-devices/{uuid}/membership:
+    delete:
+      parameters:
+      - description: UUID da controladora
+        in: path
+        name: uuid
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Sair da propriedade
+      tags:
+      - controller-members
   /controller-devices/claim/{uid}:
     put:
       parameters:
@@ -1724,6 +2147,78 @@ paths:
       summary: Desvincular controladora
       tags:
       - controller-devices
+  /controller-invites/accept:
+    post:
+      parameters:
+      - description: Código
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.AcceptControllerInviteRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.ControllerDeviceResponse'
+      security:
+      - BearerAuth: []
+      summary: Entrar em uma propriedade com código
+      tags:
+      - controller-members
+  /crop_profiles:
+    get:
+      description: Culturas, fases e tipos de solo para sugerir as preferências de
+        irrigação.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.cropProfilesResponse'
+      security:
+      - BearerAuth: []
+      summary: Perfis de cultura
+      tags:
+      - irrigation
+  /crop_profiles/suggestion:
+    get:
+      description: Valores sugeridos de umidade, espera, duração e máximo por dia
+        para uma cultura, fase e solo.
+      parameters:
+      - description: Cultura
+        in: query
+        name: crop
+        required: true
+        type: string
+      - description: Fase
+        in: query
+        name: phase
+        required: true
+        type: string
+      - description: Tipo de solo
+        in: query
+        name: soil
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/crops.Suggestion'
+        "400":
+          description: Combinação desconhecida
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Sugestão de irrigação por cultura
+      tags:
+      - irrigation
   /device-groups:
     get:
       produces:
@@ -3292,6 +3787,46 @@ paths:
       summary: Atualizar agendamento de irrigação
       tags:
       - irrigation
+  /irrigation_preference/{uuid}:
+    put:
+      consumes:
+      - application/json
+      description: Altera só os campos enviados da preferência de irrigação de um
+        sensor do usuário.
+      parameters:
+      - description: UUID da preferência
+        in: path
+        name: uuid
+        required: true
+        type: string
+      - description: Campos a alterar
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/dto.UpdateIrrigationPreferenceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.IrrigationPreferenceResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Atualizar preferência de irrigação
+      tags:
+      - Irrigation Preferences
   /legal-document/{uuid}:
     get:
       consumes:
@@ -3432,6 +3967,82 @@ paths:
       summary: Checar aceite dos termos de uso
       tags:
       - legal-documents
+  /notification-channels/whatsapp:
+    delete:
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Remover número de WhatsApp
+      tags:
+      - notifications
+    get:
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.WhatsappStatusResponse'
+      security:
+      - BearerAuth: []
+      summary: Estado dos alertas por WhatsApp
+      tags:
+      - notifications
+    patch:
+      parameters:
+      - description: Ligado
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.SetWhatsappEnabledRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.WhatsappStatusResponse'
+      security:
+      - BearerAuth: []
+      summary: Ligar/desligar alertas por WhatsApp
+      tags:
+      - notifications
+    put:
+      parameters:
+      - description: Número
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.StartWhatsappVerificationRequest'
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/dto.WhatsappStatusResponse'
+      security:
+      - BearerAuth: []
+      summary: Cadastrar número de WhatsApp
+      tags:
+      - notifications
+  /notification-channels/whatsapp/verify:
+    post:
+      parameters:
+      - description: Código
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/dto.ConfirmWhatsappRequest'
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dto.WhatsappStatusResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirmar número de WhatsApp
+      tags:
+      - notifications
   /notification-preferences:
     get:
       description: Lista cada tipo de notificação automática e se está habilitado

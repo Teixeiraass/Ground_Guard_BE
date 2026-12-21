@@ -58,7 +58,7 @@ func TestCreateIrrigationScheduleAPI(t *testing.T) {
 		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 	store.EXPECT().CreateIrrigationSchedule(gomock.Any(), gomock.Eq(db.CreateIrrigationScheduleParams{
 		DeviceID: device.ID, UserID: userID, Name: requestBodyName(requestBody.Name),
 		Enabled: true, StartTime: schedule.StartTime, DurationSeconds: 120, DaysOfWeek: "1,3,5",
@@ -161,7 +161,7 @@ func TestCreateIrrigationScheduleHumidityModeRequiresThresholdAPI(t *testing.T) 
 		})
 	mqttClient := mockmqtt.NewMockClient(ctrl)
 	store.EXPECT().GetDevice(gomock.Any(), device.Uuid).Return(device, nil)
-	store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+	store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 
 	server, err := NewServer(util.Config{TokenSymmetricKey: util.RandomString(32), AccessTokenDuration: time.Minute}, store, mqttClient, push.NewNoopSender())
 	require.NoError(t, err)

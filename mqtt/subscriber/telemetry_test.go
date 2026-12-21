@@ -59,7 +59,6 @@ func TestHandleTelemetry(t *testing.T) {
 						require.Equal(t, sql.NullInt32{Int32: -61, Valid: true}, arg.WifiRssi)
 						return db.Device{ID: 1}, nil
 					})
-				store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), deviceUID).Return(sql.NullInt64{}, nil)
 				store.EXPECT().GetLatestDeviceSensorHistory(gomock.Any(), gomock.Any()).Times(1).Return(db.DeviceSensorHistory{}, sql.ErrNoRows)
 				store.EXPECT().
 					CreateDeviceSensorHistory(gomock.Any(), db.CreateDeviceSensorHistoryParams{DeviceID: 1, SoilMoisture: 55}).
@@ -82,7 +81,6 @@ func TestHandleTelemetry(t *testing.T) {
 						require.Equal(t, sql.NullInt32{Int32: 4095, Valid: true}, arg.SoilRaw)
 						return db.Device{ID: 1}, nil
 					})
-				store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), deviceUID).Return(sql.NullInt64{}, nil)
 				store.EXPECT().GetLatestDeviceSensorHistory(gomock.Any(), gomock.Any()).Times(0)
 				store.EXPECT().CreateDeviceSensorHistory(gomock.Any(), gomock.Any()).Times(0)
 			},
@@ -100,7 +98,6 @@ func TestHandleTelemetry(t *testing.T) {
 						require.False(t, arg.SoilMoisture.Valid)
 						return db.Device{ID: 1}, nil
 					})
-				store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), deviceUID).Return(sql.NullInt64{}, nil)
 				store.EXPECT().CreateDeviceSensorHistory(gomock.Any(), gomock.Any()).Times(0)
 			},
 		},
@@ -137,7 +134,6 @@ func TestHandleTelemetry(t *testing.T) {
 						return db.Device{ID: 1}, nil
 					})
 				store.EXPECT().GetControllerDeviceByUID(gomock.Any(), deviceUID).Return(db.ControllerDevice{}, sql.ErrNoRows)
-				store.EXPECT().GetDeviceUserIDByUID(gomock.Any(), deviceUID).Return(sql.NullInt64{}, nil)
 				store.EXPECT().CreateDeviceSensorHistory(gomock.Any(), gomock.Any()).Times(0)
 			},
 		},

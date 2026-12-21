@@ -25,6 +25,7 @@ import (
 	"github.com/Teixeiraass/ground_guard_be/token"
 	"github.com/Teixeiraass/ground_guard_be/util"
 	"github.com/Teixeiraass/ground_guard_be/websocket"
+	"github.com/Teixeiraass/ground_guard_be/whatsapp"
 	"github.com/gin-gonic/gin"
 )
 
@@ -48,6 +49,8 @@ type Server struct {
 	SupportService          service.SupportService
 	SoilHealthService       service.SoilHealthService
 	FirmwareService         service.FirmwareService
+	MemberService           service.MemberService
+	WhatsappService         service.WhatsappService
 	loginAccountLimiter     *middleware.RateLimiter
 	resetAccountLimiter     *middleware.RateLimiter
 	weather                 *weatherProxy
@@ -65,7 +68,13 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 	hub := websocket.NewHub()
 	go hub.Run()
 
-	notificationService := service.NewNotificationService(store, hub, pushSender)
+	whatsappSender := whatsapp.New(whatsapp.Config{
+		Token:         config.WhatsappToken,
+		PhoneNumberID: config.WhatsappPhoneNumberID,
+		AlertTemplate: config.WhatsappAlertTemplate,
+		CodeTemplate:  config.WhatsappCodeTemplate,
+	})
+	notificationService := service.NewNotificationService(store, hub, pushSender, service.WithWhatsapp(whatsappSender))
 	var firmwareVerifyKey *ecdsa.PublicKey
 	if config.FirmwareVerifyKeyFile != "" {
 		firmwareVerifyKey, err = util.LoadFirmwareVerifyKey(config.FirmwareVerifyKeyFile)
@@ -111,6 +120,8 @@ func NewServer(config util.Config, store db.Store, mqttClient client.Client, pus
 		SupportService:          service.NewSupportService(store, hub, notificationService),
 		SoilHealthService:       service.NewSoilHealthService(store),
 		FirmwareService:         firmwareService,
+		MemberService:           service.NewMemberService(store),
+		WhatsappService:         service.NewWhatsappService(store, whatsappSender),
 		loginAccountLimiter:     middleware.Disabled(),
 		resetAccountLimiter:     middleware.Disabled(),
 		weather:                 newWeatherProxy(config.OpenWeatherAPIKey),

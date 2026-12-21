@@ -301,7 +301,8 @@ func (q *Queries) ListControllerDeviceUuidsByUser(ctx context.Context, userID sq
 
 const listControllerDevices = `-- name: ListControllerDevices :many
 SELECT id, uuid, controller_device_uid, name, firmware_version, firmware_build, last_update, ip_address, wifi_ssid, is_online, last_seen, user_id, created_at, auto_update, ota_status, ota_target_version, ota_error, ota_requested_at, ota_updated_at, update_notified_version, claim_hash FROM controller_devices
-WHERE user_id = $1
+WHERE controller_devices.user_id = $1
+   OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = $1)
 ORDER BY id
 LIMIT $2
 OFFSET $3
@@ -313,6 +314,7 @@ type ListControllerDevicesParams struct {
 	Offset int32         `json:"offset"`
 }
 
+// The user's own controllers and those shared with them.
 func (q *Queries) ListControllerDevices(ctx context.Context, arg ListControllerDevicesParams) ([]ControllerDevice, error) {
 	rows, err := q.db.QueryContext(ctx, listControllerDevices, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {

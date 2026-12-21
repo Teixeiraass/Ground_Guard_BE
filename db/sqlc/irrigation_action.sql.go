@@ -309,9 +309,19 @@ func (q *Queries) ListActiveIrrigationActions(ctx context.Context) ([]ListActive
 }
 
 const listIrrigationAction = `-- name: ListIrrigationAction :many
-SELECT id, uuid, device_id, user_id, started_at, finished_at, duration_seconds, status, trigger_type, water_volume_ml, error_message, created_at, controller_device_id, schedule_id FROM irrigation_actions
-WHERE user_id = $1
-ORDER BY id
+SELECT ia.id, ia.uuid, ia.device_id, ia.user_id, ia.started_at, ia.finished_at, ia.duration_seconds, ia.status, ia.trigger_type, ia.water_volume_ml, ia.error_message, ia.created_at, ia.controller_device_id, ia.schedule_id FROM irrigation_actions ia
+WHERE ia.user_id = $1
+   OR EXISTS (
+     SELECT 1
+     FROM devices d
+     JOIN controller_devices c ON c.id = d.controller_device_id
+     WHERE d.id = ia.device_id
+       AND (c.user_id = $1
+            OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = c.id AND m.user_id = $1))
+       AND (ia.user_id = c.user_id
+            OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = c.id AND m.user_id = ia.user_id))
+   )
+ORDER BY ia.id
 LIMIT $2
 OFFSET $3
 `
@@ -322,6 +332,9 @@ type ListIrrigationActionParams struct {
 	Offset int32 `json:"offset"`
 }
 
+// The user's own irrigations, plus those on a shared property that were
+// started by its owner or one of its members (not by a previous owner of
+// a sensor that changed hands).
 func (q *Queries) ListIrrigationAction(ctx context.Context, arg ListIrrigationActionParams) ([]IrrigationAction, error) {
 	rows, err := q.db.QueryContext(ctx, listIrrigationAction, arg.UserID, arg.Limit, arg.Offset)
 	if err != nil {

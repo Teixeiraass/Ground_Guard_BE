@@ -465,7 +465,7 @@ func (s *TelemetrySubscriber) HandleState(ctx context.Context, topic string, pay
 			}
 		}
 		if controller.UserID.Valid && s.hub != nil {
-			s.hub.BroadcastToUser(controller.UserID.Int64, map[string]any{
+			s.broadcastToController(ctx, controller.ID, controller.UserID.Int64, map[string]any{
 				"type":            "controller_device_state",
 				"device_uid":      deviceUID,
 				"controller_uuid": updatedController.Uuid,
@@ -506,13 +506,8 @@ func (s *TelemetrySubscriber) HandleState(ctx context.Context, topic string, pay
 		}
 	}
 
-	userID, err := s.store.GetDeviceUserIDByUID(ctx, deviceUID)
-	if err != nil || !userID.Valid {
-		return nil
-	}
-
 	if s.hub != nil {
-		s.hub.BroadcastToUser(userID.Int64, map[string]any{
+		s.broadcastToDeviceAudience(ctx, deviceUID, map[string]any{
 			"type":          "device_state",
 			"device_uid":    deviceUID,
 			"is_irrigating": state.IsIrrigating,
@@ -567,7 +562,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 			fmt.Printf("mqtt controller configuration retry error on telemetry for %s: %v\n", deviceUID, err)
 		}
 		if controller.UserID.Valid && s.hub != nil {
-			s.hub.BroadcastToUser(controller.UserID.Int64, map[string]any{
+			s.broadcastToController(ctx, controller.ID, controller.UserID.Int64, map[string]any{
 				"type":                  "controller_device_telemetry",
 				"device_uid":            deviceUID,
 				"controller_uuid":       updatedController.Uuid,
@@ -627,8 +622,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 		}
 	}
 
-	userID, err := s.store.GetDeviceUserIDByUID(ctx, deviceUID)
-	if err == nil && userID.Valid && s.hub != nil {
+	if s.hub != nil {
 		event := map[string]any{
 			"type":       "device_telemetry",
 			"device_uid": deviceUID,
@@ -644,7 +638,7 @@ func (s *TelemetrySubscriber) HandleTelemetry(ctx context.Context, topic string,
 		if b := validBattery(telemetry.Battery); b.Valid {
 			event["battery"] = b.Int32
 		}
-		s.hub.BroadcastToUser(userID.Int64, event)
+		s.broadcastToDeviceAudience(ctx, deviceUID, event)
 	}
 	log.Printf("mqtt telemetry device updated device_uid=%s status=%s ip=%s wifi_ssid=%s",
 		deviceUID, status, telemetry.IPAddress, telemetry.WifiSSID)
@@ -658,4 +652,31 @@ func validBattery(v *int32) sql.NullInt32 {
 		return sql.NullInt32{}
 	}
 	return sql.NullInt32{Int32: *v, Valid: true}
+}
+
+// broadcastToDeviceAudience sends a sensor's live event to its owner and
+// to every member of its property.
+func (s *TelemetrySubscriber) broadcastToDeviceAudience(ctx context.Context, deviceUID string, payload any) {
+	users, err := s.store.ListDeviceAudienceByUID(ctx, deviceUID)
+	if err != nil {
+		log.Printf("mqtt websocket audience lookup failed device_uid=%s: %v", deviceUID, err)
+		return
+	}
+	for _, userID := range users {
+		s.hub.BroadcastToUser(userID, payload)
+	}
+}
+
+// broadcastToController sends a controller's live event to its owner and
+// members.
+func (s *TelemetrySubscriber) broadcastToController(ctx context.Context, controllerID, ownerID int64, payload any) {
+	s.hub.BroadcastToUser(ownerID, payload)
+	members, err := s.store.ListControllerMemberUserIDs(ctx, controllerID)
+	if err != nil {
+		log.Printf("mqtt websocket member lookup failed controller_id=%d: %v", controllerID, err)
+		return
+	}
+	for _, userID := range members {
+		s.hub.BroadcastToUser(userID, payload)
+	}
 }

@@ -47,6 +47,13 @@ type Config struct {
 	// Public key only. The private key stays offline with whoever signs releases.
 	FirmwareVerifyKeyFile string `mapstructure:"FIRMWARE_SIGNING_PUBLIC_KEY_FILE"`
 	OpenWeatherAPIKey     string `mapstructure:"OPENWEATHER_API_KEY"`
+	// WhatsApp alerts (Meta WhatsApp Cloud API). Empty token: disabled.
+	WhatsappToken         string `mapstructure:"WHATSAPP_TOKEN"`
+	WhatsappPhoneNumberID string `mapstructure:"WHATSAPP_PHONE_NUMBER_ID"`
+	// Approved templates: alerts take {{1}} title and {{2}} body; the
+	// verification one is an authentication template taking the code.
+	WhatsappAlertTemplate string `mapstructure:"WHATSAPP_ALERT_TEMPLATE"`
+	WhatsappCodeTemplate  string `mapstructure:"WHATSAPP_CODE_TEMPLATE"`
 	// Comma-separated proxy IPs/CIDRs allowed to set X-Forwarded-For.
 	TrustedProxies   string `mapstructure:"TRUSTED_PROXIES"`
 	RateLimitEnabled bool   `mapstructure:"RATE_LIMIT_ENABLED"`
@@ -97,6 +104,10 @@ func LoadConfig(path string) (config Config, err error) {
 	viper.SetDefault("FIRMWARE_STORAGE_DIR", "./firmware")
 	viper.BindEnv("FIRMWARE_SIGNING_PUBLIC_KEY_FILE")
 	viper.BindEnv("OPENWEATHER_API_KEY")
+	viper.BindEnv("WHATSAPP_TOKEN")
+	viper.BindEnv("WHATSAPP_PHONE_NUMBER_ID")
+	viper.BindEnv("WHATSAPP_ALERT_TEMPLATE")
+	viper.BindEnv("WHATSAPP_CODE_TEMPLATE")
 	viper.BindEnv("TRUSTED_PROXIES")
 	viper.BindEnv("RATE_LIMIT_ENABLED")
 	viper.SetDefault("RATE_LIMIT_ENABLED", true)

@@ -85,9 +85,22 @@ SELECT EXISTS (
 );
 
 -- name: ListIrrigationAction :many
-SELECT * FROM irrigation_actions
-WHERE user_id = $1
-ORDER BY id
+-- The user's own irrigations, plus those on a shared property that were
+-- started by its owner or one of its members (not by a previous owner of
+-- a sensor that changed hands).
+SELECT ia.* FROM irrigation_actions ia
+WHERE ia.user_id = $1
+   OR EXISTS (
+     SELECT 1
+     FROM devices d
+     JOIN controller_devices c ON c.id = d.controller_device_id
+     WHERE d.id = ia.device_id
+       AND (c.user_id = $1
+            OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = c.id AND m.user_id = $1))
+       AND (ia.user_id = c.user_id
+            OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = c.id AND m.user_id = ia.user_id))
+   )
+ORDER BY ia.id
 LIMIT $2
 OFFSET $3;
 

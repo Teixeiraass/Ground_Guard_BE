@@ -154,6 +154,21 @@ func (mr *MockStoreMockRecorder) ClearControllerDeviceClaimHash(arg0, arg1 inter
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearControllerDeviceClaimHash", reflect.TypeOf((*MockStore)(nil).ClearControllerDeviceClaimHash), arg0, arg1)
 }
 
+// ConfirmWhatsappContact mocks base method.
+func (m *MockStore) ConfirmWhatsappContact(arg0 context.Context, arg1 int64) (db.WhatsappContact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConfirmWhatsappContact", arg0, arg1)
+	ret0, _ := ret[0].(db.WhatsappContact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ConfirmWhatsappContact indicates an expected call of ConfirmWhatsappContact.
+func (mr *MockStoreMockRecorder) ConfirmWhatsappContact(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmWhatsappContact", reflect.TypeOf((*MockStore)(nil).ConfirmWhatsappContact), arg0, arg1)
+}
+
 // ConsumePasswordResetToken mocks base method.
 func (m *MockStore) ConsumePasswordResetToken(arg0 context.Context, arg1 string) (db.PasswordResetToken, error) {
 	m.ctrl.T.Helper()
@@ -212,6 +227,21 @@ func (m *MockStore) CreateControllerDeviceConfigurationCommand(arg0 context.Cont
 func (mr *MockStoreMockRecorder) CreateControllerDeviceConfigurationCommand(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateControllerDeviceConfigurationCommand", reflect.TypeOf((*MockStore)(nil).CreateControllerDeviceConfigurationCommand), arg0, arg1)
+}
+
+// CreateControllerInvite mocks base method.
+func (m *MockStore) CreateControllerInvite(arg0 context.Context, arg1 db.CreateControllerInviteParams) (db.ControllerInvite, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateControllerInvite", arg0, arg1)
+	ret0, _ := ret[0].(db.ControllerInvite)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateControllerInvite indicates an expected call of CreateControllerInvite.
+func (mr *MockStoreMockRecorder) CreateControllerInvite(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateControllerInvite", reflect.TypeOf((*MockStore)(nil).CreateControllerInvite), arg0, arg1)
 }
 
 // CreateDevice mocks base method.
@@ -469,6 +499,64 @@ func (mr *MockStoreMockRecorder) CreateUserAcceptedTerm(arg0, arg1 interface{}) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateUserAcceptedTerm", reflect.TypeOf((*MockStore)(nil).CreateUserAcceptedTerm), arg0, arg1)
 }
 
+// DeleteControllerInvite mocks base method.
+func (m *MockStore) DeleteControllerInvite(arg0 context.Context, arg1 db.DeleteControllerInviteParams) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteControllerInvite", arg0, arg1)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteControllerInvite indicates an expected call of DeleteControllerInvite.
+func (mr *MockStoreMockRecorder) DeleteControllerInvite(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteControllerInvite", reflect.TypeOf((*MockStore)(nil).DeleteControllerInvite), arg0, arg1)
+}
+
+// DeleteControllerInvitesForController mocks base method.
+func (m *MockStore) DeleteControllerInvitesForController(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteControllerInvitesForController", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteControllerInvitesForController indicates an expected call of DeleteControllerInvitesForController.
+func (mr *MockStoreMockRecorder) DeleteControllerInvitesForController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteControllerInvitesForController", reflect.TypeOf((*MockStore)(nil).DeleteControllerInvitesForController), arg0, arg1)
+}
+
+// DeleteControllerMember mocks base method.
+func (m *MockStore) DeleteControllerMember(arg0 context.Context, arg1 db.DeleteControllerMemberParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteControllerMember", arg0, arg1)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteControllerMember indicates an expected call of DeleteControllerMember.
+func (mr *MockStoreMockRecorder) DeleteControllerMember(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteControllerMember", reflect.TypeOf((*MockStore)(nil).DeleteControllerMember), arg0, arg1)
+}
+
+// DeleteControllerMembersForController mocks base method.
+func (m *MockStore) DeleteControllerMembersForController(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteControllerMembersForController", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteControllerMembersForController indicates an expected call of DeleteControllerMembersForController.
+func (mr *MockStoreMockRecorder) DeleteControllerMembersForController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteControllerMembersForController", reflect.TypeOf((*MockStore)(nil).DeleteControllerMembersForController), arg0, arg1)
+}
+
 // DeleteDeviceGroup mocks base method.
 func (m *MockStore) DeleteDeviceGroup(arg0 context.Context, arg1 db.DeleteDeviceGroupParams) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -597,6 +685,20 @@ func (mr *MockStoreMockRecorder) DeleteIrrigationSchedulesForDevice(arg0, arg1 i
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteIrrigationSchedulesForDevice", reflect.TypeOf((*MockStore)(nil).DeleteIrrigationSchedulesForDevice), arg0, arg1)
 }
 
+// DeleteMembershipsForUser mocks base method.
+func (m *MockStore) DeleteMembershipsForUser(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteMembershipsForUser", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteMembershipsForUser indicates an expected call of DeleteMembershipsForUser.
+func (mr *MockStoreMockRecorder) DeleteMembershipsForUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMembershipsForUser", reflect.TypeOf((*MockStore)(nil).DeleteMembershipsForUser), arg0, arg1)
+}
+
 // DeleteMqttDeviceCredential mocks base method.
 func (m *MockStore) DeleteMqttDeviceCredential(arg0 context.Context, arg1 string) error {
 	m.ctrl.T.Helper()
@@ -665,6 +767,20 @@ func (m *MockStore) DeletePushTokensForUser(arg0 context.Context, arg1 int64) er
 func (mr *MockStoreMockRecorder) DeletePushTokensForUser(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePushTokensForUser", reflect.TypeOf((*MockStore)(nil).DeletePushTokensForUser), arg0, arg1)
+}
+
+// DeleteWhatsappContact mocks base method.
+func (m *MockStore) DeleteWhatsappContact(arg0 context.Context, arg1 int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteWhatsappContact", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteWhatsappContact indicates an expected call of DeleteWhatsappContact.
+func (mr *MockStoreMockRecorder) DeleteWhatsappContact(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteWhatsappContact", reflect.TypeOf((*MockStore)(nil).DeleteWhatsappContact), arg0, arg1)
 }
 
 // DetachDevicesFromController mocks base method.
@@ -875,6 +991,21 @@ func (mr *MockStoreMockRecorder) GetControllerDeviceForUpdate(arg0, arg1 interfa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetControllerDeviceForUpdate", reflect.TypeOf((*MockStore)(nil).GetControllerDeviceForUpdate), arg0, arg1)
 }
 
+// GetControllerMemberRole mocks base method.
+func (m *MockStore) GetControllerMemberRole(arg0 context.Context, arg1 db.GetControllerMemberRoleParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetControllerMemberRole", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetControllerMemberRole indicates an expected call of GetControllerMemberRole.
+func (mr *MockStoreMockRecorder) GetControllerMemberRole(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetControllerMemberRole", reflect.TypeOf((*MockStore)(nil).GetControllerMemberRole), arg0, arg1)
+}
+
 // GetDevice mocks base method.
 func (m *MockStore) GetDevice(arg0 context.Context, arg1 uuid.UUID) (db.Device, error) {
 	m.ctrl.T.Helper()
@@ -888,6 +1019,21 @@ func (m *MockStore) GetDevice(arg0 context.Context, arg1 uuid.UUID) (db.Device, 
 func (mr *MockStoreMockRecorder) GetDevice(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDevice", reflect.TypeOf((*MockStore)(nil).GetDevice), arg0, arg1)
+}
+
+// GetDeviceAccessRole mocks base method.
+func (m *MockStore) GetDeviceAccessRole(arg0 context.Context, arg1 db.GetDeviceAccessRoleParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDeviceAccessRole", arg0, arg1)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDeviceAccessRole indicates an expected call of GetDeviceAccessRole.
+func (mr *MockStoreMockRecorder) GetDeviceAccessRole(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDeviceAccessRole", reflect.TypeOf((*MockStore)(nil).GetDeviceAccessRole), arg0, arg1)
 }
 
 // GetDeviceByID mocks base method.
@@ -1220,6 +1366,21 @@ func (mr *MockStoreMockRecorder) GetOAuthIdentityByProviderAndSubject(arg0, arg1
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOAuthIdentityByProviderAndSubject", reflect.TypeOf((*MockStore)(nil).GetOAuthIdentityByProviderAndSubject), arg0, arg1)
 }
 
+// GetOpenControllerInviteByCodeHash mocks base method.
+func (m *MockStore) GetOpenControllerInviteByCodeHash(arg0 context.Context, arg1 string) (db.ControllerInvite, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOpenControllerInviteByCodeHash", arg0, arg1)
+	ret0, _ := ret[0].(db.ControllerInvite)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOpenControllerInviteByCodeHash indicates an expected call of GetOpenControllerInviteByCodeHash.
+func (mr *MockStoreMockRecorder) GetOpenControllerInviteByCodeHash(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOpenControllerInviteByCodeHash", reflect.TypeOf((*MockStore)(nil).GetOpenControllerInviteByCodeHash), arg0, arg1)
+}
+
 // GetPendingControllerDeviceConfigurationCommands mocks base method.
 func (m *MockStore) GetPendingControllerDeviceConfigurationCommands(arg0 context.Context, arg1 int32) ([]db.ControllerDeviceConfigurationCommand, error) {
 	m.ctrl.T.Helper()
@@ -1385,6 +1546,36 @@ func (mr *MockStoreMockRecorder) GetValidPasswordResetToken(arg0, arg1 interface
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetValidPasswordResetToken", reflect.TypeOf((*MockStore)(nil).GetValidPasswordResetToken), arg0, arg1)
 }
 
+// GetWhatsappContact mocks base method.
+func (m *MockStore) GetWhatsappContact(arg0 context.Context, arg1 int64) (db.WhatsappContact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWhatsappContact", arg0, arg1)
+	ret0, _ := ret[0].(db.WhatsappContact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWhatsappContact indicates an expected call of GetWhatsappContact.
+func (mr *MockStoreMockRecorder) GetWhatsappContact(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWhatsappContact", reflect.TypeOf((*MockStore)(nil).GetWhatsappContact), arg0, arg1)
+}
+
+// IncrementWhatsappCodeAttempts mocks base method.
+func (m *MockStore) IncrementWhatsappCodeAttempts(arg0 context.Context, arg1 int64) (int32, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IncrementWhatsappCodeAttempts", arg0, arg1)
+	ret0, _ := ret[0].(int32)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IncrementWhatsappCodeAttempts indicates an expected call of IncrementWhatsappCodeAttempts.
+func (mr *MockStoreMockRecorder) IncrementWhatsappCodeAttempts(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IncrementWhatsappCodeAttempts", reflect.TypeOf((*MockStore)(nil).IncrementWhatsappCodeAttempts), arg0, arg1)
+}
+
 // InvalidatePasswordResetTokensForUser mocks base method.
 func (m *MockStore) InvalidatePasswordResetTokensForUser(arg0 context.Context, arg1 int64) error {
 	m.ctrl.T.Helper()
@@ -1397,6 +1588,21 @@ func (m *MockStore) InvalidatePasswordResetTokensForUser(arg0 context.Context, a
 func (mr *MockStoreMockRecorder) InvalidatePasswordResetTokensForUser(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InvalidatePasswordResetTokensForUser", reflect.TypeOf((*MockStore)(nil).InvalidatePasswordResetTokensForUser), arg0, arg1)
+}
+
+// LeaveController mocks base method.
+func (m *MockStore) LeaveController(arg0 context.Context, arg1 db.LeaveControllerParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LeaveController", arg0, arg1)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LeaveController indicates an expected call of LeaveController.
+func (mr *MockStoreMockRecorder) LeaveController(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LeaveController", reflect.TypeOf((*MockStore)(nil).LeaveController), arg0, arg1)
 }
 
 // LinkDeviceToControllerDeviceByQrToken mocks base method.
@@ -1517,6 +1723,66 @@ func (m *MockStore) ListControllerDevices(arg0 context.Context, arg1 db.ListCont
 func (mr *MockStoreMockRecorder) ListControllerDevices(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListControllerDevices", reflect.TypeOf((*MockStore)(nil).ListControllerDevices), arg0, arg1)
+}
+
+// ListControllerMemberUserIDs mocks base method.
+func (m *MockStore) ListControllerMemberUserIDs(arg0 context.Context, arg1 int64) ([]int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListControllerMemberUserIDs", arg0, arg1)
+	ret0, _ := ret[0].([]int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListControllerMemberUserIDs indicates an expected call of ListControllerMemberUserIDs.
+func (mr *MockStoreMockRecorder) ListControllerMemberUserIDs(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListControllerMemberUserIDs", reflect.TypeOf((*MockStore)(nil).ListControllerMemberUserIDs), arg0, arg1)
+}
+
+// ListControllerMembers mocks base method.
+func (m *MockStore) ListControllerMembers(arg0 context.Context, arg1 int64) ([]db.ListControllerMembersRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListControllerMembers", arg0, arg1)
+	ret0, _ := ret[0].([]db.ListControllerMembersRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListControllerMembers indicates an expected call of ListControllerMembers.
+func (mr *MockStoreMockRecorder) ListControllerMembers(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListControllerMembers", reflect.TypeOf((*MockStore)(nil).ListControllerMembers), arg0, arg1)
+}
+
+// ListControllerMembershipsByUser mocks base method.
+func (m *MockStore) ListControllerMembershipsByUser(arg0 context.Context, arg1 int64) ([]db.ListControllerMembershipsByUserRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListControllerMembershipsByUser", arg0, arg1)
+	ret0, _ := ret[0].([]db.ListControllerMembershipsByUserRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListControllerMembershipsByUser indicates an expected call of ListControllerMembershipsByUser.
+func (mr *MockStoreMockRecorder) ListControllerMembershipsByUser(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListControllerMembershipsByUser", reflect.TypeOf((*MockStore)(nil).ListControllerMembershipsByUser), arg0, arg1)
+}
+
+// ListDeviceAudienceByUID mocks base method.
+func (m *MockStore) ListDeviceAudienceByUID(arg0 context.Context, arg1 string) ([]int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListDeviceAudienceByUID", arg0, arg1)
+	ret0, _ := ret[0].([]int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListDeviceAudienceByUID indicates an expected call of ListDeviceAudienceByUID.
+func (mr *MockStoreMockRecorder) ListDeviceAudienceByUID(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListDeviceAudienceByUID", reflect.TypeOf((*MockStore)(nil).ListDeviceAudienceByUID), arg0, arg1)
 }
 
 // ListDeviceGroupsByUser mocks base method.
@@ -1834,6 +2100,21 @@ func (mr *MockStoreMockRecorder) ListNotificationsByUser(arg0, arg1 interface{})
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNotificationsByUser", reflect.TypeOf((*MockStore)(nil).ListNotificationsByUser), arg0, arg1)
 }
 
+// ListOpenControllerInvites mocks base method.
+func (m *MockStore) ListOpenControllerInvites(arg0 context.Context, arg1 int64) ([]db.ControllerInvite, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListOpenControllerInvites", arg0, arg1)
+	ret0, _ := ret[0].([]db.ControllerInvite)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListOpenControllerInvites indicates an expected call of ListOpenControllerInvites.
+func (mr *MockStoreMockRecorder) ListOpenControllerInvites(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOpenControllerInvites", reflect.TypeOf((*MockStore)(nil).ListOpenControllerInvites), arg0, arg1)
+}
+
 // ListOwnedControllersNotNotified mocks base method.
 func (m *MockStore) ListOwnedControllersNotNotified(arg0 context.Context, arg1 string) ([]db.ControllerDevice, error) {
 	m.ctrl.T.Helper()
@@ -1966,6 +2247,20 @@ func (m *MockStore) MarkControllerDeviceConfigurationAttempt(arg0 context.Contex
 func (mr *MockStoreMockRecorder) MarkControllerDeviceConfigurationAttempt(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkControllerDeviceConfigurationAttempt", reflect.TypeOf((*MockStore)(nil).MarkControllerDeviceConfigurationAttempt), arg0, arg1)
+}
+
+// MarkControllerInviteAccepted mocks base method.
+func (m *MockStore) MarkControllerInviteAccepted(arg0 context.Context, arg1 db.MarkControllerInviteAcceptedParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkControllerInviteAccepted", arg0, arg1)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// MarkControllerInviteAccepted indicates an expected call of MarkControllerInviteAccepted.
+func (mr *MockStoreMockRecorder) MarkControllerInviteAccepted(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkControllerInviteAccepted", reflect.TypeOf((*MockStore)(nil).MarkControllerInviteAccepted), arg0, arg1)
 }
 
 // MarkControllerUpdateNotified mocks base method.
@@ -2156,6 +2451,21 @@ func (mr *MockStoreMockRecorder) SetIrrigationScheduleGroup(arg0, arg1 interface
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetIrrigationScheduleGroup", reflect.TypeOf((*MockStore)(nil).SetIrrigationScheduleGroup), arg0, arg1)
 }
 
+// SetWhatsappEnabled mocks base method.
+func (m *MockStore) SetWhatsappEnabled(arg0 context.Context, arg1 db.SetWhatsappEnabledParams) (db.WhatsappContact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetWhatsappEnabled", arg0, arg1)
+	ret0, _ := ret[0].(db.WhatsappContact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetWhatsappEnabled indicates an expected call of SetWhatsappEnabled.
+func (mr *MockStoreMockRecorder) SetWhatsappEnabled(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetWhatsappEnabled", reflect.TypeOf((*MockStore)(nil).SetWhatsappEnabled), arg0, arg1)
+}
+
 // SoftDeleteUser mocks base method.
 func (m *MockStore) SoftDeleteUser(arg0 context.Context, arg1 uuid.UUID) (db.User, error) {
 	m.ctrl.T.Helper()
@@ -2184,6 +2494,21 @@ func (m *MockStore) StartControllerOta(arg0 context.Context, arg1 db.StartContro
 func (mr *MockStoreMockRecorder) StartControllerOta(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartControllerOta", reflect.TypeOf((*MockStore)(nil).StartControllerOta), arg0, arg1)
+}
+
+// StartWhatsappVerification mocks base method.
+func (m *MockStore) StartWhatsappVerification(arg0 context.Context, arg1 db.StartWhatsappVerificationParams) (db.WhatsappContact, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "StartWhatsappVerification", arg0, arg1)
+	ret0, _ := ret[0].(db.WhatsappContact)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// StartWhatsappVerification indicates an expected call of StartWhatsappVerification.
+func (mr *MockStoreMockRecorder) StartWhatsappVerification(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StartWhatsappVerification", reflect.TypeOf((*MockStore)(nil).StartWhatsappVerification), arg0, arg1)
 }
 
 // UnbanUser mocks base method.
@@ -2319,6 +2644,21 @@ func (m *MockStore) UpdateControllerDeviceTelemetryByUID(arg0 context.Context, a
 func (mr *MockStoreMockRecorder) UpdateControllerDeviceTelemetryByUID(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateControllerDeviceTelemetryByUID", reflect.TypeOf((*MockStore)(nil).UpdateControllerDeviceTelemetryByUID), arg0, arg1)
+}
+
+// UpdateControllerMemberRole mocks base method.
+func (m *MockStore) UpdateControllerMemberRole(arg0 context.Context, arg1 db.UpdateControllerMemberRoleParams) (db.ControllerMember, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateControllerMemberRole", arg0, arg1)
+	ret0, _ := ret[0].(db.ControllerMember)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateControllerMemberRole indicates an expected call of UpdateControllerMemberRole.
+func (mr *MockStoreMockRecorder) UpdateControllerMemberRole(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateControllerMemberRole", reflect.TypeOf((*MockStore)(nil).UpdateControllerMemberRole), arg0, arg1)
 }
 
 // UpdateControllerOtaStatus mocks base method.
@@ -2616,6 +2956,21 @@ func (m *MockStore) UpdateUserProfileImage(arg0 context.Context, arg1 db.UpdateU
 func (mr *MockStoreMockRecorder) UpdateUserProfileImage(arg0, arg1 interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserProfileImage", reflect.TypeOf((*MockStore)(nil).UpdateUserProfileImage), arg0, arg1)
+}
+
+// UpsertControllerMember mocks base method.
+func (m *MockStore) UpsertControllerMember(arg0 context.Context, arg1 db.UpsertControllerMemberParams) (db.ControllerMember, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertControllerMember", arg0, arg1)
+	ret0, _ := ret[0].(db.ControllerMember)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpsertControllerMember indicates an expected call of UpsertControllerMember.
+func (mr *MockStoreMockRecorder) UpsertControllerMember(arg0, arg1 interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertControllerMember", reflect.TypeOf((*MockStore)(nil).UpsertControllerMember), arg0, arg1)
 }
 
 // UpsertMqttDeviceCredential mocks base method.

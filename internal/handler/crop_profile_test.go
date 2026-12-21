@@ -44,7 +44,7 @@ func TestPreferenceCropFields(t *testing.T) {
 		store := preferenceStore(t)
 		store.EXPECT().GetIrrigationPreference(gomock.Any(), preference.Uuid).Return(preference, nil)
 		store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
-		store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+		store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 		store.EXPECT().UpdateIrrigationPreference(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(_ any, arg db.UpdateIrrigationPreferenceParams) (db.IrrigationPreference, error) {
 				require.Equal(t, "tomate", arg.Crop.String)
@@ -69,7 +69,7 @@ func TestPreferenceCropFields(t *testing.T) {
 			store := preferenceStore(t)
 			store.EXPECT().GetIrrigationPreference(gomock.Any(), preference.Uuid).Return(preference, nil)
 			store.EXPECT().GetDeviceByID(gomock.Any(), device.ID).Return(device, nil)
-			store.EXPECT().GetDeviceUserID(gomock.Any(), device.Uuid).Return(sql.NullInt64{Int64: userID, Valid: true}, nil)
+			store.EXPECT().GetDeviceAccessRole(gomock.Any(), db.GetDeviceAccessRoleParams{Uuid: device.Uuid, UserID: sql.NullInt64{Int64: userID, Valid: true}}).Return("OWNER", nil)
 			store.EXPECT().UpdateIrrigationPreference(gomock.Any(), gomock.Any()).Times(0)
 
 			recorder := preferenceRequest(t, newTestServer(t, store), http.MethodPut, path, body, userID)

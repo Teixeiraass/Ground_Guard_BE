@@ -23,8 +23,10 @@ WHERE uuid = $1 LIMIT 1
 FOR NO KEY UPDATE;
 
 -- name: ListControllerDevices :many
+-- The user's own controllers and those shared with them.
 SELECT * FROM controller_devices
-WHERE user_id = $1
+WHERE controller_devices.user_id = $1
+   OR EXISTS (SELECT 1 FROM controller_members m WHERE m.controller_device_id = controller_devices.id AND m.user_id = $1)
 ORDER BY id
 LIMIT $2
 OFFSET $3;
